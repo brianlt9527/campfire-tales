@@ -1,7 +1,8 @@
 import React from 'react';
+import { uiText } from '../data/packs';
 
 /**
- * Floating animated emoji & bilingual reaction stickers bursting upward across the viewport
+ * Floating illustrated woodland animal reaction stickers soaring gracefully upward!
  */
 export default function ReactionOverlay({ bursts, lang }) {
   if (!bursts.length) return null;
@@ -17,9 +18,13 @@ export default function ReactionOverlay({ bursts, lang }) {
             '--sway': `${item.sway}px`,
           }}
         >
-          <span className="floating-reaction-emoji">{item.emoji}</span>
+          <img
+            src={item.art}
+            alt=""
+            className="floating-reaction-art"
+          />
           <span className="floating-reaction-pill">
-            {lang === 'en' ? item.en : lang === 'zh' ? item.zh : `${item.zh} ${item.en}`}
+            {uiText(lang, item.zh, item.en)}
           </span>
         </div>
       ))}

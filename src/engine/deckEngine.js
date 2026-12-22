@@ -200,24 +200,20 @@ export function drawSmartChallenge({ playerCount, sessionChallengeIds = [] }) {
  * No fixed SOP — tile layout & surprises vary every session!
  */
 export function generateProceduralBoard() {
-  // Tile 0 is always Camp Gate (Start + Topic)
-  // Remaining 11 tiles are freshly shuffled each session:
-  // 5 Topic, 2 Mini-Challenge, 2 Action Loot, 1 Stoke the Fire, 1 Starry Wildcard (Bonus Depth)
   const pool = [
-    { type: 'topic', icon: '💬', labelZh: '營火話題', labelEn: 'Topic' },
-    { type: 'topic', icon: '💬', labelZh: '營火話題', labelEn: 'Topic' },
-    { type: 'topic', icon: '💬', labelZh: '營火話題', labelEn: 'Topic' },
-    { type: 'topic', icon: '💬', labelZh: '營火話題', labelEn: 'Topic' },
-    { type: 'topic', icon: '💬', labelZh: '營火話題', labelEn: 'Topic' },
-    { type: 'challenge', icon: '⚡', labelZh: '破冰挑戰', labelEn: 'Challenge' },
-    { type: 'challenge', icon: '⚡', labelZh: '破冰挑戰', labelEn: 'Challenge' },
-    { type: 'loot', icon: '🎁', labelZh: '功能道具', labelEn: 'Action Card' },
-    { type: 'loot', icon: '🎁', labelZh: '功能道具', labelEn: 'Action Card' },
-    { type: 'stoke', icon: '🪵', labelZh: '加柴升溫', labelEn: 'Stoke Fire' },
-    { type: 'star', icon: '✨', labelZh: '星夜深潛', labelEn: 'Deep Spark' },
+    { type: 'topic', labelZh: '話題', labelEn: 'Topic' },
+    { type: 'topic', labelZh: '話題', labelEn: 'Topic' },
+    { type: 'topic', labelZh: '話題', labelEn: 'Topic' },
+    { type: 'topic', labelZh: '話題', labelEn: 'Topic' },
+    { type: 'topic', labelZh: '話題', labelEn: 'Topic' },
+    { type: 'challenge', labelZh: '挑戰', labelEn: 'Challenge' },
+    { type: 'challenge', labelZh: '挑戰', labelEn: 'Challenge' },
+    { type: 'loot', labelZh: '道具', labelEn: 'Loot' },
+    { type: 'loot', labelZh: '道具', labelEn: 'Loot' },
+    { type: 'stoke', labelZh: '加柴', labelEn: 'Stoke' },
+    { type: 'star', labelZh: '星夜', labelEn: 'Spark' },
   ];
 
-  // Ensure no two identical non-topic tiles sit directly adjacent for smoother pacing
   let arranged = cryptoShuffle(pool);
   for (let attempt = 0; attempt < 20; attempt++) {
     let hasBadCluster = false;
@@ -238,9 +234,8 @@ export function generateProceduralBoard() {
     {
       index: 0,
       type: 'start',
-      icon: '⛺',
-      labelZh: '營地起點',
-      labelEn: 'Camp Gate',
+      labelZh: '營地',
+      labelEn: 'Camp',
     },
     ...arranged.map((tile, idx) => ({ ...tile, index: idx + 1 })),
   ];

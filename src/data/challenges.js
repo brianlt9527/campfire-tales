@@ -1,5 +1,5 @@
 /**
- * Player-count-aware Mini-Challenges (⚡ 破冰小挑戰)
+ * Player-count-aware Mini-Challenges (破冰小挑戰)
  * - minPlayers: 2, maxPlayers: 2 -> Duo-exclusive sync/telepathy challenges
  * - minPlayers: 2 (no maxPlayers) -> Works seamlessly for 2+ players
  * - minPlayers: 3 -> Group-only challenges (pointing/voting), NEVER shown in 2-player games!

@@ -1,8 +1,9 @@
 import React from 'react';
-import { REACTION_STICKERS, t } from '../data/packs';
+import { ACTION_ART, REACTION_STICKERS, uiText } from '../data/packs';
 
 /**
- * Function Cards Bar (⏭️ Pass / 🔍 Dig Deeper / 🔄 Reverse) + 💖 Reaction Stickers Bar
+ * Illustrated Function Card Medallions (Pass / Dig Deeper / Reverse)
+ * + Hand-painted Forest Animal Reaction Stickers — Zero OS Emojis!
  */
 export default function ActionBar({
   lang,
@@ -18,8 +19,8 @@ export default function ActionBar({
   const isTopic = cardKind === 'topic';
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      {/* Function Cards Row */}
+    <div className="controls-stack">
+      {/* Function Card Medallions */}
       <div className="action-bar" role="group" aria-label="Function cards">
         <button
           id="action-pass-btn"
@@ -28,11 +29,13 @@ export default function ActionBar({
           disabled={!isFlipped || (!unlimitedActions && actionCounts.pass <= 0)}
           onClick={onPass}
         >
-          <span className="action-emoji">⏭️</span>
-          <span className="action-label">{t(lang, '換題', 'Pass')}</span>
-          <span className="action-count">
-            {unlimitedActions ? '∞' : `×${actionCounts.pass}`}
+          <span className="action-art-wrap">
+            <img src={ACTION_ART.pass} alt="Pass" className="action-art-img" />
+            <span className="action-count-pill">
+              {unlimitedActions ? '∞' : actionCounts.pass}
+            </span>
           </span>
+          <span className="action-label">{uiText(lang, '換題', 'Pass')}</span>
         </button>
 
         <button
@@ -46,11 +49,13 @@ export default function ActionBar({
           }
           onClick={onDigDeeper}
         >
-          <span className="action-emoji">🔍</span>
-          <span className="action-label">{t(lang, '追問卡', 'Dig Deeper')}</span>
-          <span className="action-count">
-            {unlimitedActions ? '∞' : `×${actionCounts.dig}`}
+          <span className="action-art-wrap">
+            <img src={ACTION_ART.dig} alt="Dig Deeper" className="action-art-img" />
+            <span className="action-count-pill">
+              {unlimitedActions ? '∞' : actionCounts.dig}
+            </span>
           </span>
+          <span className="action-label">{uiText(lang, '追問', 'Dig Deeper')}</span>
         </button>
 
         <button
@@ -60,15 +65,17 @@ export default function ActionBar({
           disabled={!isFlipped || (!unlimitedActions && actionCounts.reverse <= 0)}
           onClick={onReverse}
         >
-          <span className="action-emoji">🔄</span>
-          <span className="action-label">{t(lang, '反彈卡', 'Reverse')}</span>
-          <span className="action-count">
-            {unlimitedActions ? '∞' : `×${actionCounts.reverse}`}
+          <span className="action-art-wrap">
+            <img src={ACTION_ART.reverse} alt="Reverse" className="action-art-img" />
+            <span className="action-count-pill">
+              {unlimitedActions ? '∞' : actionCounts.reverse}
+            </span>
           </span>
+          <span className="action-label">{uiText(lang, '反彈', 'Reverse')}</span>
         </button>
       </div>
 
-      {/* Live Reaction Stickers Row */}
+      {/* Illustrated Forest Animal Reaction Stickers */}
       <div className="reaction-bar" role="group" aria-label="Reaction stickers">
         {REACTION_STICKERS.map((sticker) => (
           <button
@@ -78,9 +85,13 @@ export default function ActionBar({
             className="reaction-btn"
             onClick={() => onReaction(sticker)}
           >
-            <span className="reaction-emoji">{sticker.emoji}</span>
+            <img
+              src={sticker.art}
+              alt={sticker.en}
+              className="reaction-sticker-img"
+            />
             <span className="reaction-text">
-              {lang === 'en' ? sticker.en : sticker.zh}
+              {uiText(lang, sticker.zh, sticker.en)}
             </span>
           </button>
         ))}

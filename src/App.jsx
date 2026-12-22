@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
-  BookOpen,
+  Compass,
+  Layers,
+  SlidersHorizontal,
   Volume2,
   VolumeX,
   WifiOff,
@@ -10,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { MASCOTS, getMascotById } from './data/mascots';
-import { getLevelMeta, t } from './data/packs';
+import { getLevelMeta, uiText } from './data/packs';
 import {
   clearSeenHistory,
   drawSmartCard,
@@ -22,7 +24,6 @@ import {
 } from './engine/deckEngine';
 import { soundEngine } from './engine/soundEngine';
 import AmbientSky from './components/AmbientSky';
-import CampfireFlame from './components/CampfireFlame';
 import SetupScreen from './components/SetupScreen';
 import LevelBar from './components/LevelBar';
 import BoardRing from './components/BoardRing';
@@ -52,6 +53,7 @@ function warmthToLevel(warmth) {
 
 export default function App() {
   // === Global Settings & Offline Status ===
+  // Default 'both': clean minimal Cantonese UI + bilingual Cantonese & English question cards!
   const [lang, setLang] = useState('both'); // 'zh' | 'both' | 'en'
   const [soundOn, setSoundOn] = useState(true);
   const [isOffline, setIsOffline] = useState(
@@ -60,9 +62,9 @@ export default function App() {
   const [swReady, setSwReady] = useState(false);
 
   // === Lobby Setup State ===
-  const [screen, setScreen] = useState('setup'); // 'setup' | 'play'
+  const [screen, setScreen] = useState('setup');
   const [gameMode, setGameMode] = useState('board'); // 'board' | 'cards'
-  const [progressionMode, setProgressionMode] = useState('progressive'); // 'progressive' | 'free'
+  const [progressionMode, setProgressionMode] = useState('progressive');
   const [selectedPacks, setSelectedPacks] = useState(['classic', 'friends']);
   const [players, setPlayers] = useState(() => makeDefaultPlayers(2));
   const [customCards, setCustomCards] = useState(() => loadCustomCards());
@@ -72,7 +74,7 @@ export default function App() {
   const [boardTiles, setBoardTiles] = useState(() => generateProceduralBoard());
   const [currentPlayerIndex, setCurrentPlayerIndex] = useState(0);
   const [warmthPoints, setWarmthPoints] = useState(0);
-  const [levelFilter, setLevelFilter] = useState(1); // 'mixed' | 1 | 2 | 3 | 4
+  const [levelFilter, setLevelFilter] = useState(1);
   const [turnNumber, setTurnNumber] = useState(1);
 
   const [diceValue, setDiceValue] = useState(1);
@@ -81,7 +83,7 @@ export default function App() {
   const [turnRolled, setTurnRolled] = useState(false);
 
   const [activeCard, setActiveCard] = useState(null);
-  const [cardKind, setCardKind] = useState('topic'); // 'topic' | 'challenge'
+  const [cardKind, setCardKind] = useState('topic');
   const [isFlipped, setIsFlipped] = useState(false);
   const [isSwapping, setIsSwapping] = useState(false);
   const [specialNote, setSpecialNote] = useState(null);
@@ -106,12 +108,10 @@ export default function App() {
   const toastTimerRef = useRef(null);
   const rollTimersRef = useRef([]);
 
-  // Sync audio toggle
   useEffect(() => {
     soundEngine.setEnabled(soundOn);
   }, [soundOn]);
 
-  // Monitor online/offline state & Service Worker readiness
   useEffect(() => {
     const goOnline = () => setIsOffline(false);
     const goOffline = () => setIsOffline(true);
@@ -134,10 +134,9 @@ export default function App() {
   const showToast = (msg) => {
     setToast(msg);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToast(null), 2600);
+    toastTimerRef.current = setTimeout(() => setToast(null), 2200);
   };
 
-  // Compute current active depth level (1..4) for dynamic sky & flame
   const isProgressiveBoard = gameMode === 'board' && progressionMode === 'progressive';
   const activeLevel = useMemo(() => {
     if (screen === 'setup') return 2;
@@ -155,7 +154,7 @@ export default function App() {
     setSelectedPacks((prev) => {
       if (prev.includes(packId)) {
         if (prev.length === 1) {
-          showToast(t(lang, '最少要揀一個主題包！', 'Keep at least one topic pack selected!'));
+          showToast(uiText(lang, '最少揀 1 個主題包', 'Keep at least 1 pack'));
           return prev;
         }
         return prev.filter((id) => id !== packId);
@@ -201,7 +200,7 @@ export default function App() {
     );
   };
 
-  // === Custom Card Handlers (Offline-First) ===
+  // === Custom Cards (100% Offline localStorage) ===
   const handleAddCustomCard = (payload) => {
     const newCard = {
       id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -212,8 +211,8 @@ export default function App() {
       minPlayers: payload.minPlayers || 2,
       digDeeper: [
         {
-          zh: payload.digDeeperZh || '可唔可以講多一個具體畫面或者小故事？',
-          en: 'Can you share a vivid moment or story behind that?',
+          zh: payload.digDeeperZh || '可唔可以講多一個具體畫面或者感受？',
+          en: 'Can you share a vivid moment behind that?',
         },
       ],
       isCustom: true,
@@ -226,7 +225,7 @@ export default function App() {
     });
 
     soundEngine.playReaction();
-    showToast(t(lang, '已加入離線牌庫！', 'Added to your offline deck!'));
+    showToast(uiText(lang, '已加入離線牌庫', 'Added to deck'));
   };
 
   const handleDeleteCustomCard = (cardId) => {
@@ -242,7 +241,7 @@ export default function App() {
     setSessionDrawnIds([]);
     setSessionChallengeIds([]);
     soundEngine.playCardFlip();
-    showToast(t(lang, '已重置防重覆紀錄，全部牌重新隨機洗牌！', 'Deck memory reset — all cards reshuffled!'));
+    showToast(uiText(lang, '已重新洗牌', 'Deck reshuffled'));
   };
 
   // === Smart Card Drawing Core ===
@@ -260,7 +259,7 @@ export default function App() {
     });
 
     if (!card) {
-      showToast(t(lang, '呢個等級暫時冇啱人數嘅卡，試下轉其他 Lv 或主題包！', 'No eligible cards in this filter — try another level or pack!'));
+      showToast(uiText(lang, '轉另一個 Level 或主題包試下', 'Try another level or pack'));
       return null;
     }
 
@@ -294,7 +293,7 @@ export default function App() {
   const handleStartGame = () => {
     const sanitizedPlayers = players.map((p, idx) => ({
       ...p,
-      name: p.name.trim() || `${t(lang, '玩家', 'Player')} ${idx + 1}`,
+      name: p.name.trim() || `P${idx + 1}`,
       position: 0,
     }));
     setPlayers(sanitizedPlayers);
@@ -335,10 +334,8 @@ export default function App() {
     setReversedToPlayer(null);
     soundEngine.playDiceRoll();
 
-    // Roll 1 to 4 steps for rich board interaction on the 12-tile ring
     const steps = Math.floor(Math.random() * 4) + 1;
 
-    // Spin dice faces briefly
     let ticks = 0;
     const spinInterval = setInterval(() => {
       ticks += 1;
@@ -378,7 +375,7 @@ export default function App() {
           }, 260);
           rollTimersRef.current.push(finishTimer);
         }
-      }, step * 230);
+      }, step * 220);
       rollTimersRef.current.push(timer);
     }
   };
@@ -409,11 +406,7 @@ export default function App() {
       soundEngine.playReaction();
       pullTopicCard(
         currLv,
-        t(
-          lang,
-          '🎁 營地道具補給！Pass / 追問 / 反彈 全部 +1！',
-          '🎁 Camp Supply Drop! +1 to Pass, Dig Deeper & Reverse!'
-        )
+        uiText(lang, '營地補給 · 全部功能卡 +1', 'Supply Drop · All Action Cards +1')
       );
       setTimeout(() => {
         soundEngine.playCardFlip();
@@ -435,30 +428,7 @@ export default function App() {
 
       pullTopicCard(
         boostedLv,
-        t(
-          lang,
-          '🪵 加柴升溫成功！營火更旺，夜空更深！',
-          '🪵 Fire Stoked! The campfire glows brighter and deeper!'
-        )
-      );
-      setTimeout(() => {
-        soundEngine.playCardFlip();
-        setIsFlipped(true);
-      }, 280);
-      return;
-    }
-
-    if (tile.type === 'star') {
-      const deeperLv =
-        currLv === 'mixed' ? 4 : Math.min(4, Number(currLv) + 1);
-      soundEngine.playDigDeeper();
-      pullTopicCard(
-        deeperLv,
-        t(
-          lang,
-          `✨ 星夜深潛格！直達 Lv.${deeperLv} 深度話題！`,
-          `✨ Deep Spark Tile! Jumping straight to Lv.${deeperLv}!`
-        )
+        uiText(lang, '加柴升溫 · 夜空更深', 'Fire Stoked · Deeper Level')
       );
       setTimeout(() => {
         soundEngine.playCardFlip();
@@ -467,7 +437,20 @@ export default function App() {
       return;
     }
 
-    // Default Topic / Camp Gate tile
+    if (tile.type === 'star') {
+      const deeperLv = currLv === 'mixed' ? 4 : Math.min(4, Number(currLv) + 1);
+      soundEngine.playDigDeeper();
+      pullTopicCard(
+        deeperLv,
+        uiText(lang, `星夜深潛 · 直達 Lv.${deeperLv}`, `Deep Spark · Lv.${deeperLv}`)
+      );
+      setTimeout(() => {
+        soundEngine.playCardFlip();
+        setIsFlipped(true);
+      }, 240);
+      return;
+    }
+
     pullTopicCard(currLv);
     setTimeout(() => {
       soundEngine.playCardFlip();
@@ -475,10 +458,10 @@ export default function App() {
     }, 220);
   };
 
-  // === Card Flip Trigger (Direct draw in Pure Card mode, or flip ready card) ===
+  // === Card Flip Trigger ===
   const handleCardBackTap = () => {
     if (gameMode === 'board' && !turnRolled) {
-      showToast(t(lang, '先按上面「擲骰行棋」出發！', 'Roll the dice above first!'));
+      showToast(uiText(lang, '先按上面「擲骰」', 'Roll the dice first'));
       return;
     }
     if (!activeCard) {
@@ -505,7 +488,7 @@ export default function App() {
         setStokedPulse((n) => n + 1);
         soundEngine.playStokeFire();
         showToast(
-          `🔥 ${t(lang, `營火升溫！進入 ${meta.shortZh}`, `Campfire warmed up! Welcome to ${meta.shortEn}`)}`
+          uiText(lang, `已升溫至 Lv.${meta.level} ${meta.shortZh}`, `Warmed up to Lv.${meta.level} ${meta.shortEn}`)
         );
       }
     }
@@ -518,7 +501,6 @@ export default function App() {
       setDigDeeperPrompt(null);
       setReversedToPlayer(null);
     } else {
-      // Pure Card Mode: crisp swap to a brand-new card immediately!
       setIsSwapping(true);
       soundEngine.playCardFlip();
       setTimeout(() => {
@@ -529,7 +511,7 @@ export default function App() {
     }
   };
 
-  // === Function Cards: Pass / Dig Deeper / Reverse ===
+  // === Function Cards ===
   const unlimitedActions = gameMode === 'cards';
 
   const handlePassCard = () => {
@@ -549,7 +531,6 @@ export default function App() {
         pullTopicCard(activeCard?.level || null);
       }
       setIsSwapping(false);
-      showToast(`⏭️ ${t(lang, '已為你換一張新卡！', 'Swapped for a fresh card!')}`);
     }, 170);
   };
 
@@ -572,7 +553,6 @@ export default function App() {
 
     const others = players.filter((_, idx) => idx !== currentPlayerIndex);
     if (others.length === 1) {
-      // 2-Player Smart Auto-Bounce — no redundant picker!
       applyReverseTarget(others[0]);
     } else {
       setShowReversePicker(true);
@@ -586,12 +566,9 @@ export default function App() {
     setReversedToPlayer(targetPlayer);
     setShowReversePicker(false);
     soundEngine.playReverse();
-    showToast(
-      `🔄 ${t(lang, `反彈俾 ${targetPlayer.name} 回答！`, `Reversed to ${targetPlayer.name}!`)}`
-    );
   };
 
-  // === Reaction Sticker Burst ===
+  // === Illustrated Reaction Sticker Burst ===
   const handleTriggerReaction = (sticker) => {
     soundEngine.playReaction();
     const uid = `${Date.now()}-${Math.random()}`;
@@ -607,7 +584,6 @@ export default function App() {
     }, 2000);
   };
 
-  // === Manual Stoke Fire in Progressive Mode ===
   const handleManualStoke = () => {
     const currLv = warmthToLevel(warmthPoints);
     const nextThreshold = currLv === 1 ? 3 : currLv === 2 ? 6 : 9;
@@ -615,12 +591,9 @@ export default function App() {
     setStokedPulse((n) => n + 1);
     soundEngine.playStokeFire();
     const nextMeta = getLevelMeta(Math.min(4, currLv + 1));
-    showToast(
-      `🪵 ${t(lang, `加柴成功！已升至 ${nextMeta.shortZh}`, `Fire stoked! Now at ${nextMeta.shortEn}`)}`
-    );
+    showToast(uiText(lang, `已升至 Lv.${nextMeta.level}`, `Now at Lv.${nextMeta.level}`));
   };
 
-  // === Quick Switch Between Board & Pure Cards Mid-Session ===
   const handleToggleInGameMode = () => {
     const nextMode = gameMode === 'board' ? 'cards' : 'board';
     setGameMode(nextMode);
@@ -629,10 +602,8 @@ export default function App() {
       if (isProgressiveBoard) {
         setLevelFilter(warmthToLevel(warmthPoints));
       }
-      showToast(`🃏 ${t(lang, '已切換至純卡模式（功能卡無限用）', 'Switched to Pure Card Mode (Unlimited Action Cards)')}`);
     } else {
       setTurnRolled(Boolean(activeCard && isFlipped));
-      showToast(`🎲 ${t(lang, '已切換回營火棋盤模式', 'Switched back to Campfire Board Mode')}`);
     }
   };
 
@@ -640,7 +611,6 @@ export default function App() {
     setLevelFilter(nextLv);
     soundEngine.playHop();
     if (gameMode === 'cards' && isFlipped) {
-      // Immediately draw a card matching the newly chosen level for crisp tactile feedback!
       setIsSwapping(true);
       setTimeout(() => {
         pullTopicCard(nextLv);
@@ -661,7 +631,7 @@ export default function App() {
       )}
 
       <div className="app-container">
-        {/* Global Top Bar */}
+        {/* Clean Minimal Top Bar */}
         <header className="top-bar">
           <div className="top-bar-left">
             {screen === 'play' ? (
@@ -672,7 +642,7 @@ export default function App() {
                 onClick={() => setScreen('setup')}
               >
                 <ArrowLeft size={15} />
-                <span>{lang === 'en' ? 'Lobby' : '大堂'}</span>
+                <span>{uiText(lang, '大堂', 'Lobby')}</span>
               </button>
             ) : (
               <span
@@ -682,23 +652,16 @@ export default function App() {
                 {isOffline ? <WifiOff size={12} /> : <CheckCircle2 size={12} />}
                 <span>
                   {isOffline
-                    ? lang === 'en'
-                      ? 'Offline Mode'
-                      : '離線模式'
+                    ? uiText(lang, '離線模式', 'Offline')
                     : swReady
-                      ? lang === 'en'
-                        ? 'Offline Ready'
-                        : '已可離線'
-                      : lang === 'en'
-                        ? 'Offline Ready'
-                        : '支援離線'}
+                      ? uiText(lang, '已可離線', 'Offline Ready')
+                      : uiText(lang, '支援離線', 'Offline Ready')}
                 </span>
               </span>
             )}
           </div>
 
           <div className="top-bar-right">
-            {/* Instant Language Switcher */}
             <div className="lang-toggle" role="group" aria-label="Language">
               <button
                 id="lang-zh"
@@ -738,7 +701,7 @@ export default function App() {
           </div>
         </header>
 
-        {/* === SCREEN 1: SETUP LOBBY === */}
+        {/* === SCREEN 1: VISUAL LOBBY === */}
         {screen === 'setup' && (
           <SetupScreen
             lang={lang}
@@ -758,36 +721,37 @@ export default function App() {
           />
         )}
 
-        {/* === SCREEN 2: ACTIVE CAMPFIRE GAME (BOARD OR PURE CARDS) === */}
+        {/* === SCREEN 2: ACTIVE GAME === */}
         {screen === 'play' && (
           <main className="game-screen">
-            {/* Quick Mode & Custom Card Utility Strip */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            {/* Compact Mode Switch & Deck Button */}
+            <div className="utility-strip">
               <button
                 id="switch-ingame-mode-btn"
                 type="button"
                 className="icon-btn"
-                style={{ fontSize: 12 }}
                 onClick={handleToggleInGameMode}
               >
-                {gameMode === 'board'
-                  ? `🃏 ${t(lang, '轉純卡模式', 'Switch to Pure Cards')}`
-                  : `🎲 ${t(lang, '轉棋盤模式', 'Switch to Board')}`}
+                {gameMode === 'board' ? <Layers size={14} /> : <Compass size={14} />}
+                <span>
+                  {gameMode === 'board'
+                    ? uiText(lang, '純卡模式', 'Pure Cards')
+                    : uiText(lang, '棋盤模式', 'Board Mode')}
+                </span>
               </button>
 
               <button
                 id="ingame-custom-btn"
                 type="button"
                 className="icon-btn"
-                style={{ fontSize: 12 }}
                 onClick={() => setShowCustomModal(true)}
               >
-                <BookOpen size={14} />
-                <span>{t(lang, '自訂卡', 'Custom')}</span>
+                <SlidersHorizontal size={14} />
+                <span>{uiText(lang, '牌庫', 'Deck')}</span>
               </button>
             </div>
 
-            {/* Level Selector / Progressive Warmth Meter */}
+            {/* Illustrated Level Medallion Strip */}
             <LevelBar
               lang={lang}
               isProgressive={isProgressiveBoard}
@@ -798,7 +762,7 @@ export default function App() {
               onStokeFire={handleManualStoke}
             />
 
-            {/* Current Player Turn Banner */}
+            {/* Clean Active Camper Row */}
             <section className="turn-banner" aria-label="Current player">
               <div className="turn-avatar-wrap">
                 <img
@@ -809,7 +773,7 @@ export default function App() {
               </div>
               <div className="turn-text">
                 <div className="turn-kicker">
-                  {t(lang, '輪到今輪主角', 'Current Camper')} · #{turnNumber}
+                  {uiText(lang, '今輪主角', 'Up Next')}
                 </div>
                 <div className="turn-name" id="current-player-name">
                   {currentPlayer.name}
@@ -832,7 +796,7 @@ export default function App() {
               </div>
             </section>
 
-            {/* BOARD MODE: Circular Illustrated Campfire Ring */}
+            {/* BOARD MODE: Circular Campfire Board Ring */}
             {gameMode === 'board' && (
               <BoardRing
                 tiles={boardTiles}
@@ -848,33 +812,7 @@ export default function App() {
               />
             )}
 
-            {/* PURE CARD MODE: Compact Living Campfire Strip */}
-            {gameMode === 'cards' && (
-              <div className="pure-campfire-strip">
-                <div className="pure-campfire-left">
-                  <CampfireFlame level={activeLevel} compact />
-                  <div className="pure-campfire-meta">
-                    <span className="pure-campfire-title">
-                      {t(lang, '純卡深談模式', 'Pure Card Mode')}
-                    </span>
-                    <span className="pure-campfire-sub">
-                      {players.length === 2
-                        ? t(lang, '2人精準篩選 · 隨機不重覆', '2P Filtered · Anti-Repeat Deck')
-                        : t(
-                            lang,
-                            `${players.length}人圍爐 · 隨機不重覆`,
-                            `${players.length}P Circle · Anti-Repeat Deck`
-                          )}
-                    </span>
-                  </div>
-                </div>
-                <span className="pack-count-badge">
-                  {t(lang, `已抽 ${sessionDrawnIds.length} 張`, `${sessionDrawnIds.length} drawn`)}
-                </span>
-              </div>
-            )}
-
-            {/* 3D Heirloom Card Stage */}
+            {/* Safari-Proof 3D Heirloom Card Stage */}
             <CardStage
               lang={lang}
               activeCard={activeCard}
@@ -889,7 +827,7 @@ export default function App() {
               canDrawDirectly={gameMode === 'cards' || turnRolled}
             />
 
-            {/* Function Cards (Pass / Dig Deeper / Reverse) + Reaction Stickers */}
+            {/* Illustrated Action Medallions & Woodland Reaction Stickers */}
             <ActionBar
               lang={lang}
               isFlipped={isFlipped}
@@ -902,7 +840,7 @@ export default function App() {
               onReaction={handleTriggerReaction}
             />
 
-            {/* Primary Next Turn / Next Card CTA */}
+            {/* Next Turn CTA */}
             {isFlipped && (
               <button
                 id="next-turn-btn"
@@ -912,10 +850,10 @@ export default function App() {
               >
                 <span>
                   {gameMode === 'board'
-                    ? t(lang, '傾完喇 · 交俾下一位玩家', 'Done Talking · Next Camper')
-                    : t(lang, '抽下一張隨機卡', 'Draw Next Fresh Card')}
+                    ? uiText(lang, '下一位玩家', 'Next Camper')
+                    : uiText(lang, '下一張卡', 'Next Card')}
                 </span>
-                <ArrowRight size={19} />
+                <ArrowRight size={18} />
               </button>
             )}
           </main>
@@ -933,7 +871,7 @@ export default function App() {
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h2 className="modal-title">
-                🔄 {t(lang, '揀一位玩家接呢張反彈卡！', 'Bounce this card to who?')}
+                {uiText(lang, '反彈俾邊位？', 'Bounce to who?')}
               </h2>
               <button
                 type="button"
@@ -965,7 +903,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Custom Cards & Deck Memory Modal */}
+      {/* Custom Cards Modal */}
       {showCustomModal && (
         <CustomCardModal
           lang={lang}

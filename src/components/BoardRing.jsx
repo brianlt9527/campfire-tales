@@ -1,13 +1,12 @@
 import React from 'react';
 import { getMascotById } from '../data/mascots';
-import { t } from '../data/packs';
+import { uiText } from '../data/packs';
 import CampfireFlame from './CampfireFlame';
-
-const DICE_FACES = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
+import { TileIcon, WoodenDiceIcon } from './CampIcons';
 
 /**
- * Interactive procedurally-shuffled 12-tile circular Campfire Board
- * with animated hopping animal mascot tokens & center crackling campfire + dice roll!
+ * Clean 12-tile circular Campfire Board with custom storybook SVG tile symbols,
+ * hopping illustrated mascot tokens, and carved wooden pip die!
  */
 export default function BoardRing({
   tiles,
@@ -28,9 +27,8 @@ export default function BoardRing({
       <div className="board-ring-track" />
 
       {tiles.map((tile, idx) => {
-        // Place 12 tiles evenly in a circle starting at 12 o'clock
         const angle = (idx / tiles.length) * Math.PI * 2 - Math.PI / 2;
-        const radiusPct = 41.5;
+        const radiusPct = 42;
         const leftPct = 50 + radiusPct * Math.cos(angle);
         const topPct = 50 + radiusPct * Math.sin(angle);
 
@@ -43,12 +41,9 @@ export default function BoardRing({
             className={`board-tile ${isCurrentTile ? 'is-active' : ''}`}
             data-type={tile.type}
             style={{ left: `${leftPct}%`, top: `${topPct}%` }}
-            title={lang === 'en' ? tile.labelEn : tile.labelZh}
+            title={uiText(lang, tile.labelZh, tile.labelEn)}
           >
-            <span className="tile-icon">{tile.icon}</span>
-            <span className="tile-mini-label">
-              {lang === 'en' ? tile.labelEn : tile.labelZh}
-            </span>
+            <TileIcon type={tile.type} size={22} />
 
             {occupants.length > 0 && (
               <div className="tile-tokens">
@@ -71,7 +66,7 @@ export default function BoardRing({
         );
       })}
 
-      {/* Center Animated Campfire & Tactile Dice Button */}
+      {/* Center Animated Campfire & Wooden Pip Die */}
       <div className="board-center">
         <CampfireFlame level={activeLevel} />
         <button
@@ -81,15 +76,15 @@ export default function BoardRing({
           disabled={isRolling || !canRoll}
           onClick={onRollDice}
         >
-          <span className={`dice-cube ${isRolling ? 'rolling' : ''}`}>
-            {DICE_FACES[(diceValue || 1) - 1]}
+          <span className={`dice-svg-wrap ${isRolling ? 'rolling' : ''}`}>
+            <WoodenDiceIcon value={diceValue || 1} size={24} />
           </span>
           <span>
             {isRolling
-              ? t(lang, '擲骰中…', 'Rolling…')
+              ? uiText(lang, '擲骰中', 'Rolling')
               : canRoll
-                ? t(lang, '擲骰行棋', 'Roll Dice')
-                : t(lang, '睇下面張卡', 'Card Drawn')}
+                ? uiText(lang, '擲骰', 'Roll')
+                : uiText(lang, '已抽卡', 'Drawn')}
           </span>
         </button>
       </div>

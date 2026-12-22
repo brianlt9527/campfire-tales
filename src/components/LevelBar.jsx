@@ -1,10 +1,10 @@
 import React from 'react';
-import { LEVELS, getLevelMeta, t } from '../data/packs';
+import { Flame } from 'lucide-react';
+import { LEVELS, getLevelMeta, uiText } from '../data/packs';
+import { ShuffleCompassIcon } from './CampIcons';
 
 /**
- * Displays either:
- * - Free Level Tabs (Random Mix + Lv 1..4) in Pure Card Mode or Free-Level Board Mode
- * - Progressive Fire Warmth Bar (Lv 1 -> Lv 4) with manual "Stoke Fire" button in Auto Warm-Up Board Mode
+ * Illustrated Level Medallion Strip (Free Level tabs OR Progressive Warmth Bar) — Zero Emojis!
  */
 export default function LevelBar({
   lang,
@@ -18,19 +18,19 @@ export default function LevelBar({
   const currentMeta = getLevelMeta(activeLevel);
 
   if (isProgressive) {
-    // 0..12 warmth points: 0-2 = Lv1, 3-5 = Lv2, 6-8 = Lv3, 9+ = Lv4
     const pct = Math.min(100, Math.round((warmthPoints / 10) * 100));
     return (
       <section className="level-strip" aria-label="Campfire depth progress">
         <div className="warmth-progress-wrap">
           <div className="warmth-header">
             <span className="warmth-stage-label">
-              <span>{currentMeta.icon}</span>
+              <img
+                src={currentMeta.badge}
+                alt={currentMeta.shortEn}
+                className="inline-badge-img"
+              />
               <span>
-                {lang === 'en' ? currentMeta.shortEn : currentMeta.shortZh}
-              </span>
-              <span style={{ fontSize: 11, color: '#c7b69f', fontWeight: 500 }}>
-                ({lang === 'en' ? currentMeta.skyLabelEn : currentMeta.skyLabelZh})
+                Lv.{currentMeta.level} {uiText(lang, currentMeta.shortZh, currentMeta.shortEn)}
               </span>
             </span>
 
@@ -38,11 +38,11 @@ export default function LevelBar({
               <button
                 id="stoke-fire-btn"
                 type="button"
-                className="icon-btn"
-                style={{ height: 28, fontSize: 11.5, padding: '0 9px' }}
+                className="stoke-mini-btn"
                 onClick={onStokeFire}
               >
-                🪵 {t(lang, '加柴升溫', 'Stoke +1')}
+                <Flame size={13} />
+                <span>{uiText(lang, '加柴升溫', 'Stoke')}</span>
               </button>
             )}
           </div>
@@ -51,13 +51,14 @@ export default function LevelBar({
             <div className="warmth-fill" style={{ width: `${Math.max(10, pct)}%` }} />
           </div>
 
-          <div className="warmth-dots">
+          <div className="warmth-medallions">
             {LEVELS.map((lv) => (
               <span
                 key={lv.level}
-                className={activeLevel >= lv.level ? 'reached' : ''}
+                className={`warmth-step ${activeLevel >= lv.level ? 'reached' : ''}`}
               >
-                {lv.icon} Lv.{lv.level}
+                <img src={lv.badge} alt={`Lv.${lv.level}`} />
+                <span>Lv.{lv.level}</span>
               </span>
             ))}
           </div>
@@ -66,7 +67,6 @@ export default function LevelBar({
     );
   }
 
-  // Free Level Selection (Random Mix + Lv 1–4)
   return (
     <section className="level-strip" aria-label="Choose conversation depth">
       <div className="level-tabs">
@@ -76,8 +76,10 @@ export default function LevelBar({
           className={`level-tab ${levelFilter === 'mixed' ? 'active' : ''}`}
           onClick={() => onSelectLevelFilter('mixed')}
         >
-          <span className="lv-icon">🎲</span>
-          <span>{lang === 'en' ? 'Mix' : '隨機'}</span>
+          <span className="lv-medallion-wrap">
+            <ShuffleCompassIcon size={32} />
+          </span>
+          <span>{uiText(lang, '隨機', 'Mix')}</span>
         </button>
 
         {LEVELS.map((lv) => (
@@ -89,28 +91,12 @@ export default function LevelBar({
             className={`level-tab ${String(levelFilter) === String(lv.level) ? 'active' : ''}`}
             onClick={() => onSelectLevelFilter(lv.level)}
           >
-            <span className="lv-icon">{lv.icon}</span>
+            <span className="lv-medallion-wrap">
+              <img src={lv.badge} alt={lv.shortEn} className="lv-medallion-img" />
+            </span>
             <span>Lv.{lv.level}</span>
           </button>
         ))}
-      </div>
-      <div
-        style={{
-          marginTop: 7,
-          fontSize: 11.5,
-          color: '#c7b69f',
-          textAlign: 'center',
-        }}
-      >
-        {levelFilter === 'mixed'
-          ? t(
-              lang,
-              '隨機混抽 Lv.1–Lv.4 · 每張牌都有驚喜深度',
-              'Shuffling across Lv.1–Lv.4 · Every draw is a surprise'
-            )
-          : `${lang === 'en' ? currentMeta.shortEn : currentMeta.shortZh} · ${
-              lang === 'en' ? currentMeta.descEn : currentMeta.descZh
-            }`}
       </div>
     </section>
   );

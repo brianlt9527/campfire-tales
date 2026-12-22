@@ -1,16 +1,18 @@
 import React from 'react';
 import { getMascotById } from '../data/mascots';
-import { getLevelMeta, getPackMeta, t } from '../data/packs';
+import { ACTION_ART, getLevelMeta, getPackMeta, uiText } from '../data/packs';
+import { TileIcon } from './CampIcons';
 
 /**
- * Centerpiece 3D-flippable Heirloom Card
- * Back: Illustrated gold-foil forest campfire card back
- * Front: Warm parchment card with bilingual typography, Dig Deeper reveal & Reverse target banner
+ * Safari-proof 3D Flippable Heirloom Card
+ * - Uses clean opacity/visibility cross-fade at the 90deg midpoint + unmounts back CTA pill when flipped
+ *   so iOS Safari NEVER bleeds mirrored back-face text through the front face!
+ * - Zero OS emojis — uses hand-painted level medallions, pack thumbnails & action art.
  */
 export default function CardStage({
   lang,
   activeCard,
-  cardKind, // 'topic' | 'challenge'
+  cardKind,
   isFlipped,
   isSwapping,
   onFlip,
@@ -41,101 +43,108 @@ export default function CardStage({
           role="button"
           tabIndex={isFlipped ? -1 : 0}
           aria-hidden={isFlipped}
-          style={{ pointerEvents: isFlipped ? 'none' : 'auto' }}
-          className="card-face card-back"
-          onClick={onFlip}
+          className={`card-face card-back ${isFlipped ? 'face-hidden' : 'face-visible'}`}
+          onClick={!isFlipped ? onFlip : undefined}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
+            if (!isFlipped && (e.key === 'Enter' || e.key === ' ')) {
               e.preventDefault();
               onFlip();
             }
           }}
-          aria-label={t(lang, '翻開卡牌', 'Flip card')}
+          aria-label={uiText(lang, '翻開卡牌', 'Flip card')}
         >
           <img
             src="/art/card_back_art.webp"
-            alt="Campfire Tales heirloom card back"
+            alt="Campfire Tales card back"
             className="card-back-img"
           />
           <div className="card-back-scrim" />
-          <span className="card-back-cta">
-            {canDrawDirectly
-              ? `✨ ${t(lang, '輕按翻開下一張卡', 'Tap to Draw & Flip')}`
-              : `🎲 ${t(lang, '先擲骰決定今格事件', 'Roll Dice Above First')}`}
-          </span>
+          {!isFlipped && (
+            <span className="card-back-cta">
+              {canDrawDirectly
+                ? uiText(lang, '輕按翻開', 'Tap to Flip')
+                : uiText(lang, '先擲骰出發', 'Roll Dice First')}
+            </span>
+          )}
         </div>
 
         {/* Face-up Tactile Parchment Card Front */}
         <article
           id="active-card-front"
           aria-hidden={!isFlipped}
-          className={`card-face card-front ${isChallenge ? 'is-challenge' : ''}`}
+          className={`card-face card-front ${isChallenge ? 'is-challenge' : ''} ${
+            isFlipped ? 'face-visible' : 'face-hidden'
+          }`}
         >
-          {/* Card Header Badges */}
+          {/* Illustrated Card Header Badges */}
           <div className="card-front-top">
             {isChallenge ? (
               <span className="card-chip challenge-chip">
-                ⚡{' '}
-                {activeCard
-                  ? t(lang, activeCard.tagZh || '破冰挑戰', activeCard.tagEn || 'Challenge')
-                  : t(lang, '破冰挑戰', 'Challenge')}
+                <TileIcon type="challenge" size={16} />
+                <span>
+                  {activeCard
+                    ? uiText(lang, activeCard.tagZh || '小挑戰', activeCard.tagEn || 'Challenge')
+                    : uiText(lang, '小挑戰', 'Challenge')}
+                </span>
               </span>
             ) : (
-              <span
-                className={`card-chip ${
-                  activeCard?.level === 4 ? 'lv-4' : ''
-                }`}
-              >
-                {levelMeta?.icon || '⛺'}{' '}
-                {levelMeta
-                  ? lang === 'en'
-                    ? levelMeta.shortEn
-                    : levelMeta.shortZh
-                  : 'Lv.1'}
+              <span className={`card-chip ${activeCard?.level === 4 ? 'lv-4' : ''}`}>
+                {levelMeta && (
+                  <img
+                    src={levelMeta.badge}
+                    alt={`Lv.${levelMeta.level}`}
+                    className="chip-art-icon"
+                  />
+                )}
+                <span>
+                  {levelMeta
+                    ? `Lv.${levelMeta.level} ${uiText(lang, levelMeta.shortZh, levelMeta.shortEn)}`
+                    : 'Lv.1'}
+                </span>
               </span>
             )}
 
             <span className="card-chip">
-              {isChallenge
-                ? activeCard?.maxPlayers === 2
-                  ? t(lang, '2人限定', '2P Duo')
-                  : activeCard?.minPlayers >= 3
-                    ? t(lang, '3人+群體', '3+ Group')
-                    : t(lang, '全員適用', 'All Groups')
-                : activeCard?.isCustom
-                  ? `✍️ ${t(lang, '自訂卡', 'Custom')}`
-                  : packMeta
-                    ? `${packMeta.icon} ${
-                        lang === 'en' ? packMeta.nameEn : packMeta.nameZh
-                      }`
-                    : `🏕️ ${lang === 'en' ? 'Campfire Tales' : '深夜營火'}`}
+              {isChallenge ? (
+                <span>
+                  {activeCard?.maxPlayers === 2
+                    ? uiText(lang, '2人限定', '2P Duo')
+                    : activeCard?.minPlayers >= 3
+                      ? uiText(lang, '3人+', '3+ Crew')
+                      : uiText(lang, '全員', 'All')}
+                </span>
+              ) : activeCard?.isCustom ? (
+                <span>{uiText(lang, '自訂卡', 'Custom')}</span>
+              ) : packMeta ? (
+                <>
+                  <img src={packMeta.art} alt={packMeta.nameEn} className="chip-art-icon" />
+                  <span>{uiText(lang, packMeta.nameZh, packMeta.nameEn)}</span>
+                </>
+              ) : (
+                <span>{uiText(lang, '深夜營火', 'Campfire')}</span>
+              )}
             </span>
           </div>
 
-          {/* Optional Tile Special Note (Loot / Stoke Fire / Deep Spark) */}
-          {specialNote && (
-            <div className="card-tip-box" style={{ background: 'rgba(105, 184, 150, 0.14)', color: '#1b5743' }}>
-              {specialNote}
-            </div>
-          )}
+          {/* Optional Tile Event Note */}
+          {specialNote && <div className="card-event-pill">{specialNote}</div>}
 
           {/* Optional Reversed Player Banner */}
           {reversedToPlayer && (
             <div className="reverse-banner" id="reverse-active-banner">
               <img src={reversedMascot.image} alt={reversedToPlayer.name} />
               <span>
-                🔄{' '}
-                {t(
+                {uiText(
                   lang,
-                  `反彈成功！今題改由「${reversedToPlayer.name}」回答！`,
-                  `Reversed! "${reversedToPlayer.name}" answers this one!`
+                  `反彈俾 ${reversedToPlayer.name} 回答`,
+                  `Reversed to ${reversedToPlayer.name}`
                 )}
               </span>
             </div>
           )}
 
-          {/* Main Bilingual Question / Challenge Text */}
-          {activeCard ? (
+          {/* Main Question / Challenge Text */}
+          {activeCard && (
             <div className="card-question-wrap">
               {(lang === 'zh' || lang === 'both') && (
                 <p className="card-question-zh" id="card-text-zh">
@@ -155,15 +164,16 @@ export default function CardStage({
 
               {isChallenge && (activeCard.tipZh || activeCard.tipEn) && (
                 <div className="card-tip-box">
-                  💡 {lang === 'en' ? activeCard.tipEn : lang === 'zh' ? activeCard.tipZh : `${activeCard.tipZh} · ${activeCard.tipEn}`}
+                  {lang === 'en' ? activeCard.tipEn : activeCard.tipZh}
                 </div>
               )}
 
-              {/* Contextual Dig Deeper Follow-up Reveal */}
+              {/* Dig Deeper Contextual Follow-up */}
               {digDeeperPrompt && (
                 <div className="dig-deeper-box" id="dig-deeper-reveal">
                   <div className="dig-deeper-title">
-                    🔍 {t(lang, '追問卡 · 再深一層', 'Dig Deeper · Follow-Up')}
+                    <img src={ACTION_ART.dig} alt="" className="chip-art-icon" />
+                    <span>{uiText(lang, '追問卡', 'Dig Deeper')}</span>
                   </div>
                   {(lang === 'zh' || lang === 'both') && (
                     <p className="dig-deeper-text-zh">{digDeeperPrompt.zh}</p>
@@ -174,24 +184,18 @@ export default function CardStage({
                 </div>
               )}
             </div>
-          ) : (
-            <div className="card-question-wrap">
-              <p className="card-question-zh">
-                {t(lang, '準備好點燃話題未？', 'Ready to spark a story?')}
-              </p>
-            </div>
           )}
 
-          {/* Card Footer Metadata */}
+          {/* Clean Minimal Footer */}
           <div className="card-footer-meta">
             <span>
               {activeCard?.maxPlayers === 2
-                ? `💞 ${t(lang, '2人專屬話題', '2-Player Exclusive')}`
+                ? uiText(lang, '2人專屬', '2P Exclusive')
                 : activeCard?.minPlayers >= 3
-                  ? `🎉 ${t(lang, '多人互動話題', '3+ Group Prompt')}`
-                  : `🔥 ${t(lang, '深夜營火隨機洗牌', 'Freshly Shuffled')}`}
+                  ? uiText(lang, '多人互動', '3+ Group')
+                  : ''}
             </span>
-            <span>#{turnNumber}</span>
+            <span className="card-num">#{turnNumber}</span>
           </div>
         </article>
       </div>

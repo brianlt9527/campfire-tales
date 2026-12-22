@@ -4,8 +4,8 @@ import path from 'node:path';
 import { defineConfig } from 'vite';
 
 /**
- * Automatically appends Vite-emitted hashed JS/CSS assets into dist/sw.js
- * so the PWA works 100% offline immediately after the very first visit.
+ * Automatically injects all built assets (JS, CSS, WebP artwork, icons)
+ * into dist/sw.js so the entire illustrated PWA works 100% offline on first load.
  */
 function offlinePrecachePlugin() {
   return {
@@ -13,23 +13,36 @@ function offlinePrecachePlugin() {
     closeBundle() {
       const distDir = path.resolve('dist');
       const swPath = path.join(distDir, 'sw.js');
-      const assetsDir = path.join(distDir, 'assets');
-      if (!fs.existsSync(swPath) || !fs.existsSync(assetsDir)) return;
+      if (!fs.existsSync(swPath)) return;
 
-      const emittedAssets = fs
-        .readdirSync(assetsDir)
-        .filter((file) => !file.endsWith('.map'))
-        .map((file) => `/assets/${file}`);
+      const listWebFiles = (subdir) => {
+        const full = path.join(distDir, subdir);
+        if (!fs.existsSync(full)) return [];
+        return fs
+          .readdirSync(full)
+          .filter((f) => !f.endsWith('.map'))
+          .sort()
+          .map((f) => `/${subdir}/${f}`);
+      };
+
+      const precacheList = [
+        '/',
+        '/index.html',
+        '/manifest.webmanifest',
+        ...listWebFiles('icons'),
+        ...listWebFiles('art'),
+        ...listWebFiles('assets'),
+      ];
 
       let swCode = fs.readFileSync(swPath, 'utf8');
       const buildStamp = Date.now().toString(36);
       swCode = swCode.replace(
-        "const CACHE_NAME = 'campfire-tales-v1';",
+        /const CACHE_NAME = '[^']+';/,
         `const CACHE_NAME = 'campfire-tales-${buildStamp}';`
       );
       swCode = swCode.replace(
-        "'/art/mascot_bunny.webp',",
-        `'/art/mascot_bunny.webp',\n  ${emittedAssets.map((a) => `'${a}'`).join(',\n  ')},`
+        /const PRECACHE_ASSETS = \[[\s\S]*?\];/,
+        `const PRECACHE_ASSETS = [\n${precacheList.map((u) => `  '${u}',`).join('\n')}\n];`
       );
       fs.writeFileSync(swPath, swCode, 'utf8');
     },
