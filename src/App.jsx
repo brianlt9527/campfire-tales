@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   X,
   Sparkles,
+  RotateCw,
 } from 'lucide-react';
 import { MASCOTS, getMascotById } from './data/mascots';
 import { getLevelMeta, uiText } from './data/packs';
@@ -29,7 +30,10 @@ import SetupScreen from './components/SetupScreen';
 import LevelBar from './components/LevelBar';
 import BoardRing from './components/BoardRing';
 import CardStage from './components/CardStage';
-import ActionBar from './components/ActionBar';
+import ActionBar, {
+  FunctionActionsRow,
+  ReactionStickerDock,
+} from './components/ActionBar';
 import ReactionOverlay from './components/ReactionOverlay';
 import CustomCardModal from './components/CustomCardModal';
 import { WoodenDiceIcon } from './components/CampIcons';
@@ -60,6 +64,13 @@ export default function App() {
     typeof navigator !== 'undefined' ? !navigator.onLine : false
   );
   const [swReady, setSwReady] = useState(false);
+
+  // Dual-Orientation Detection + 1-Tap Manual Landscape Toggle (for Portrait-locked phones!)
+  const [viewport, setViewport] = useState(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 390,
+    h: typeof window !== 'undefined' ? window.innerHeight : 780,
+  }));
+  const [forceLandscape, setForceLandscape] = useState(false);
 
   // Lobby Setup State
   const [screen, setScreen] = useState('setup');
@@ -115,8 +126,14 @@ export default function App() {
   useEffect(() => {
     const goOnline = () => setIsOffline(false);
     const goOffline = () => setIsOffline(true);
+    const handleResize = () => {
+      setViewport({ w: window.innerWidth, h: window.innerHeight });
+    };
+
     window.addEventListener('online', goOnline);
     window.addEventListener('offline', goOffline);
+    window.addEventListener('resize', handleResize);
+    window.addEventListener('orientationchange', handleResize);
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.ready
@@ -127,9 +144,17 @@ export default function App() {
     return () => {
       window.removeEventListener('online', goOnline);
       window.removeEventListener('offline', goOffline);
+      window.removeEventListener('resize', handleResize);
+      window.removeEventListener('orientationchange', handleResize);
       rollTimersRef.current.forEach(clearTimeout);
     };
   }, []);
+
+  // Automatically enter Landscape Tabletop Mode when rotated horizontally (phone landscape / iPad / desktop)
+  // OR when user manually taps the 1-tap Rotate button on a Portrait-locked phone!
+  const isPhysicalLandscape = viewport.w > viewport.h && viewport.w >= 560;
+  const isLandscape = isPhysicalLandscape || forceLandscape;
+  const isCssRotated = !isPhysicalLandscape && forceLandscape;
 
   const showToast = (msg) => {
     setToast(msg);
@@ -324,7 +349,7 @@ export default function App() {
     setScreen('play');
   };
 
-  // === Board Mode: Roll Dice -> Hop -> Smoothly Present Card Stage ===
+  // === Board Mode: Roll Dice -> Hop -> Auto Flip Card ===
   const handleRollDice = () => {
     if (isRolling || turnRolled) return;
     setIsRolling(true);
@@ -373,10 +398,10 @@ export default function App() {
             setIsRolling(false);
             setTurnRolled(true);
             resolveBoardTile(boardTiles[nextPos]);
-          }, 300);
+          }, 280);
           rollTimersRef.current.push(finishTimer);
         }
-      }, step * 220);
+      }, step * 210);
       rollTimersRef.current.push(timer);
     }
   };
@@ -427,17 +452,19 @@ export default function App() {
       pullTopicCard(currLv);
     }
 
-    // Smoothly transition into the full-screen zero-scroll Card Stage and auto-flip!
     setShowBoardCardView(true);
     setTimeout(() => {
       soundEngine.playCardFlip();
       setIsFlipped(true);
-    }, 280);
+    }, 240);
   };
 
   // === Card Flip Trigger ===
   const handleCardBackTap = () => {
-    if (gameMode === 'board' && !turnRolled) return;
+    if (gameMode === 'board' && !turnRolled) {
+      handleRollDice();
+      return;
+    }
     if (!activeCard) {
       const drawn = pullTopicCard();
       if (!drawn) return;
@@ -542,7 +569,7 @@ export default function App() {
     const burst = {
       ...sticker,
       uid,
-      leftPct: 16 + Math.random() * 68,
+      leftPct: isLandscape ? 32 + Math.random() * 44 : 16 + Math.random() * 68,
       sway: (Math.random() > 0.5 ? 1 : -1) * (14 + Math.random() * 22),
     };
     setReactionBursts((prev) => [...prev.slice(-8), burst]);
@@ -585,25 +612,42 @@ export default function App() {
     }
   };
 
-  const isBoardView = screen === 'play' && gameMode === 'board' && !showBoardCardView;
-  const isCardView = screen === 'play' && (gameMode === 'cards' || showBoardCardView);
+  // Portrait separates Board Stage & Card Reveal Stage; Landscape shows Left-Board + Right-Card simultaneously!
+  const isPortraitBoardView =
+    screen === 'play' && !isLandscape && gameMode === 'board' && !showBoardCardView;
+  const isPortraitCardView =
+    screen === 'play' && !isLandscape && (gameMode === 'cards' || showBoardCardView);
+
+  const frameClass = [
+    'app-frame',
+    screen === 'setup' ? 'is-home' : '',
+    isLandscape ? 'is-landscape' : 'is-portrait',
+    isCssRotated ? 'is-rotated-90' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <div className="app-viewport" data-level={activeLevel}>
       <AmbientSky level={activeLevel} stokedPulse={stokedPulse} />
-      <ReactionOverlay bursts={reactionBursts} lang={lang} />
 
-      {toast && (
-        <div className="toast-banner" role="status">
-          {toast}
-        </div>
-      )}
+      {/* App Frame contains ALL sheets, overlays & toasts so 1-tap 90deg rotation works 100% natively! */}
+      <div className={frameClass}>
+        <ReactionOverlay bursts={reactionBursts} lang={lang} />
 
-      {/* Full-Screen Fixed 100dvh App Canvas (Zero Vertical Scroll!) */}
-      <div className={`app-frame ${screen === 'setup' ? 'is-home' : ''}`}>
+        {toast && (
+          <div className="toast-banner" role="status">
+            {toast}
+          </div>
+        )}
+
         {screen === 'setup' && (
           <div className="home-bg-layer" aria-hidden="true">
-            <img src="/art/home_backdrop.webp" alt="" className="home-bg-img" />
+            <img
+              src={isLandscape ? '/art/campfire_hero.webp' : '/art/home_backdrop.webp'}
+              alt=""
+              className="home-bg-img"
+            />
             <div className="home-bg-scrim" />
           </div>
         )}
@@ -625,7 +669,7 @@ export default function App() {
                       : uiText(lang, '支援離線', 'Offline')}
                 </span>
               </span>
-            ) : showBoardCardView ? (
+            ) : !isLandscape && showBoardCardView ? (
               <button
                 id="peek-board-btn"
                 type="button"
@@ -644,7 +688,7 @@ export default function App() {
                   onClick={() => setScreen('setup')}
                   aria-label={uiText(lang, '大堂', 'Home')}
                 >
-                  <ArrowLeft size={16} />
+                  <ArrowLeft size={15} />
                 </button>
                 <button
                   id="switch-ingame-mode-btn"
@@ -662,6 +706,50 @@ export default function App() {
               </>
             )}
           </div>
+
+          {/* Landscape Center Top-Bar Slot: Inline Warmth/Level (Board) OR Active Camper Pill (Pure Cards) */}
+          {screen === 'play' && isLandscape && gameMode === 'board' && (
+            <div className="top-bar-center">
+              <LevelBar
+                lang={lang}
+                variant="inline-pill"
+                isProgressive={isProgressiveBoard}
+                activeLevel={activeLevel}
+                levelFilter={levelFilter}
+                onSelectLevelFilter={handleSelectFreeLevel}
+                warmthPoints={warmthPoints}
+                onStokeFire={handleManualStoke}
+              />
+            </div>
+          )}
+
+          {screen === 'play' && isLandscape && gameMode === 'cards' && (
+            <div className="top-bar-center">
+              <div className="top-camper-pill">
+                <img src={currentMascot.image} alt={currentPlayer.name} />
+                <span id="current-player-name">{currentPlayer.name}</span>
+                <div className="turn-roster-dots" aria-hidden="true">
+                  {players.map((p, idx) => (
+                    <img
+                      key={p.id}
+                      src={getMascotById(p.mascotId).image}
+                      alt=""
+                      className={`mini-roster-avatar ${idx === currentPlayerIndex ? 'active' : ''}`}
+                    />
+                  ))}
+                </div>
+                <button
+                  id="ingame-custom-btn"
+                  type="button"
+                  className="icon-btn icon-only tiny"
+                  onClick={() => setShowCustomModal(true)}
+                  aria-label={uiText(lang, '牌庫', 'Deck')}
+                >
+                  <SlidersHorizontal size={13} />
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="top-bar-right">
             <div className="lang-toggle" role="group" aria-label="Language">
@@ -691,6 +779,22 @@ export default function App() {
               </button>
             </div>
 
+            {!isPhysicalLandscape && (
+              <button
+                id="rotate-layout-btn"
+                type="button"
+                className={`icon-btn icon-only ${forceLandscape ? 'is-active-toggle' : ''}`}
+                onClick={() => {
+                  soundEngine.playHop();
+                  setForceLandscape((v) => !v);
+                }}
+                aria-label={uiText(lang, '切換橫屏', 'Toggle Landscape')}
+                title={uiText(lang, '一鍵轉橫屏桌遊模式', 'Toggle Landscape Tabletop')}
+              >
+                <RotateCw size={14} />
+              </button>
+            )}
+
             <button
               id="sound-toggle-btn"
               type="button"
@@ -703,7 +807,7 @@ export default function App() {
           </div>
         </header>
 
-        {/* === SCREEN 1: FULL-BLEED ZERO-SCROLL HOME === */}
+        {/* === SCREEN 1: HOME (Responsive Portrait Full-Bleed OR Landscape Split) === */}
         {screen === 'setup' && (
           <SetupScreen
             lang={lang}
@@ -723,8 +827,8 @@ export default function App() {
           />
         )}
 
-        {/* === SCREEN 2A: FULL-SCREEN ZERO-SCROLL BOARD STAGE === */}
-        {isBoardView && (
+        {/* === PORTRAIT MODE: FULL-SCREEN BOARD STAGE === */}
+        {isPortraitBoardView && (
           <main className="app-stage">
             <LevelBar
               lang={lang}
@@ -769,7 +873,6 @@ export default function App() {
               </button>
             </section>
 
-            {/* Full Center Hand-Painted Wooden 12-Stone Board */}
             <BoardRing
               tiles={boardTiles}
               players={players}
@@ -779,7 +882,6 @@ export default function App() {
               lang={lang}
             />
 
-            {/* Bottom Thumb Roll Dock */}
             <div className="board-bottom-dock">
               {turnRolled && activeCard ? (
                 <button
@@ -813,8 +915,8 @@ export default function App() {
           </main>
         )}
 
-        {/* === SCREEN 2B / 2C: FULL-SCREEN ZERO-SCROLL CARD STAGE === */}
-        {isCardView && (
+        {/* === PORTRAIT MODE: FULL-SCREEN CARD STAGE (Pure Cards OR Board Card Overlay) === */}
+        {isPortraitCardView && (
           <main className="app-stage card-mode-stage">
             {gameMode === 'cards' && (
               <LevelBar
@@ -860,7 +962,6 @@ export default function App() {
               </button>
             </section>
 
-            {/* Center Flexible Heirloom Card */}
             <CardStage
               lang={lang}
               activeCard={activeCard}
@@ -875,7 +976,6 @@ export default function App() {
               canDrawDirectly={gameMode === 'cards' || turnRolled}
             />
 
-            {/* Bottom Fixed Thumb Controls */}
             <div className="card-bottom-dock">
               <ActionBar
                 lang={lang}
@@ -907,63 +1007,232 @@ export default function App() {
             </div>
           </main>
         )}
-      </div>
 
-      {/* Reverse Target Picker Sheet (3+ Players) */}
-      {showReversePicker && (
-        <div
-          className="modal-backdrop"
-          onClick={() => setShowReversePicker(false)}
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-            <div className="sheet-handle" />
-            <div className="modal-header">
-              <h2 className="modal-title">
-                {uiText(lang, '反彈俾邊位？', 'Bounce to who?')}
-              </h2>
-              <button
-                type="button"
-                className="icon-btn icon-only"
-                onClick={() => setShowReversePicker(false)}
-              >
-                <X size={16} />
-              </button>
+        {/* === LANDSCAPE TABLETOP MODE: LEFT WOODEN BOARD + RIGHT HEIRLOOM CARD + STICKER RAIL === */}
+        {screen === 'play' && isLandscape && gameMode === 'board' && (
+          <main className="landscape-tabletop is-board-tabletop">
+            <div className="landscape-board-col">
+              <BoardRing
+                tiles={boardTiles}
+                players={players}
+                currentPlayerIndex={currentPlayerIndex}
+                activeLevel={activeLevel}
+                hoppingPlayerId={hoppingPlayerId}
+                lang={lang}
+              />
             </div>
-            <div className="target-grid">
-              {players
-                .filter((_, idx) => idx !== currentPlayerIndex)
-                .map((p) => {
-                  const m = getMascotById(p.mascotId);
-                  return (
-                    <button
+
+            <div className="landscape-card-col">
+              <section className="turn-pill-row compact" aria-label="Current player">
+                <img
+                  src={currentMascot.image}
+                  alt={currentPlayer.name}
+                  className="turn-avatar small"
+                />
+                <div className="turn-text">
+                  <span className="turn-name" id="current-player-name">
+                    {currentPlayer.name}
+                  </span>
+                </div>
+                <div className="turn-roster-dots" aria-hidden="true">
+                  {players.map((p, idx) => (
+                    <img
                       key={p.id}
-                      type="button"
-                      className="target-btn"
-                      onClick={() => applyReverseTarget(p)}
-                    >
-                      <img src={m.image} alt={p.name} />
-                      <span style={{ fontWeight: 700, fontSize: 14 }}>{p.name}</span>
-                    </button>
-                  );
-                })}
+                      src={getMascotById(p.mascotId).image}
+                      alt=""
+                      className={`mini-roster-avatar ${idx === currentPlayerIndex ? 'active' : ''}`}
+                    />
+                  ))}
+                </div>
+                <button
+                  id="ingame-custom-btn"
+                  type="button"
+                  className="icon-btn icon-only tiny"
+                  onClick={() => setShowCustomModal(true)}
+                  aria-label={uiText(lang, '牌庫', 'Deck')}
+                >
+                  <SlidersHorizontal size={13} />
+                </button>
+              </section>
+
+              <CardStage
+                lang={lang}
+                activeCard={activeCard}
+                cardKind={cardKind}
+                isFlipped={isFlipped}
+                isSwapping={isSwapping}
+                onFlip={handleCardBackTap}
+                digDeeperPrompt={digDeeperPrompt}
+                reversedToPlayer={reversedToPlayer}
+                turnNumber={turnNumber}
+                specialNote={specialNote}
+                canDrawDirectly={turnRolled}
+              />
+
+              <div className="landscape-action-row">
+                <FunctionActionsRow
+                  lang={lang}
+                  isFlipped={isFlipped}
+                  cardKind={cardKind}
+                  unlimitedActions={false}
+                  actionCounts={actionCounts}
+                  onPass={handlePassCard}
+                  onDigDeeper={handleDigDeeper}
+                  onReverse={handleReverseCard}
+                  compact
+                />
+
+                {!turnRolled ? (
+                  <button
+                    id="roll-dice-btn"
+                    type="button"
+                    className="primary-cta landscape-cta"
+                    disabled={isRolling}
+                    onClick={handleRollDice}
+                  >
+                    <span className={`dice-svg-wrap ${isRolling ? 'rolling' : ''}`}>
+                      <WoodenDiceIcon value={diceValue || 1} size={20} />
+                    </span>
+                    <span>
+                      {isRolling ? uiText(lang, '擲骰中', 'Rolling') : uiText(lang, '擲骰', 'Roll')}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    id="next-turn-btn"
+                    type="button"
+                    className="primary-cta landscape-cta"
+                    onClick={handleNextTurn}
+                  >
+                    <span>{uiText(lang, '下一位', 'Next')}</span>
+                    <ArrowRight size={16} />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <ReactionStickerDock lang={lang} onReaction={handleTriggerReaction} vertical />
+          </main>
+        )}
+
+        {/* === LANDSCAPE TABLETOP MODE: PURE CARDS (LEFT LEVEL RAIL + WIDE CARD + RIGHT STICKER RAIL) === */}
+        {screen === 'play' && isLandscape && gameMode === 'cards' && (
+          <main className="landscape-tabletop is-cards-tabletop">
+            <LevelBar
+              lang={lang}
+              variant="rail"
+              isProgressive={false}
+              activeLevel={activeLevel}
+              levelFilter={levelFilter}
+              onSelectLevelFilter={handleSelectFreeLevel}
+              warmthPoints={warmthPoints}
+              onStokeFire={handleManualStoke}
+            />
+
+            <div className="landscape-card-col">
+              <CardStage
+                lang={lang}
+                activeCard={activeCard}
+                cardKind={cardKind}
+                isFlipped={isFlipped}
+                isSwapping={isSwapping}
+                onFlip={handleCardBackTap}
+                digDeeperPrompt={digDeeperPrompt}
+                reversedToPlayer={reversedToPlayer}
+                turnNumber={turnNumber}
+                specialNote={specialNote}
+                canDrawDirectly
+              />
+
+              <div className="landscape-action-row">
+                <FunctionActionsRow
+                  lang={lang}
+                  isFlipped={isFlipped}
+                  cardKind={cardKind}
+                  unlimitedActions
+                  actionCounts={actionCounts}
+                  onPass={handlePassCard}
+                  onDigDeeper={handleDigDeeper}
+                  onReverse={handleReverseCard}
+                  compact
+                />
+
+                <button
+                  id="next-turn-btn"
+                  type="button"
+                  className="primary-cta landscape-cta"
+                  onClick={isFlipped ? handleNextTurn : handleCardBackTap}
+                >
+                  <span>
+                    {!isFlipped
+                      ? uiText(lang, '翻牌', 'Flip')
+                      : uiText(lang, '下一張', 'Next')}
+                  </span>
+                  <ArrowRight size={16} />
+                </button>
+              </div>
+            </div>
+
+            <ReactionStickerDock lang={lang} onReaction={handleTriggerReaction} vertical />
+          </main>
+        )}
+
+        {/* Reverse Target Picker Sheet */}
+        {showReversePicker && (
+          <div
+            className="modal-backdrop"
+            onClick={() => setShowReversePicker(false)}
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+              <div className="sheet-handle" />
+              <div className="modal-header">
+                <h2 className="modal-title">
+                  {uiText(lang, '反彈俾邊位？', 'Bounce to who?')}
+                </h2>
+                <button
+                  type="button"
+                  className="icon-btn icon-only"
+                  onClick={() => setShowReversePicker(false)}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="target-grid">
+                {players
+                  .filter((_, idx) => idx !== currentPlayerIndex)
+                  .map((p) => {
+                    const m = getMascotById(p.mascotId);
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className="target-btn"
+                        onClick={() => applyReverseTarget(p)}
+                      >
+                        <img src={m.image} alt={p.name} />
+                        <span style={{ fontWeight: 700, fontSize: 14 }}>{p.name}</span>
+                      </button>
+                    );
+                  })}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Custom Cards Modal */}
-      {showCustomModal && (
-        <CustomCardModal
-          lang={lang}
-          customCards={customCards}
-          onAddCustomCard={handleAddCustomCard}
-          onDeleteCustomCard={handleDeleteCustomCard}
-          onResetSeenHistory={handleResetSeenHistory}
-          onClose={() => setShowCustomModal(false)}
-        />
-      )}
+        {/* Custom Cards Modal */}
+        {showCustomModal && (
+          <CustomCardModal
+            lang={lang}
+            customCards={customCards}
+            onAddCustomCard={handleAddCustomCard}
+            onDeleteCustomCard={handleDeleteCustomCard}
+            onResetSeenHistory={handleResetSeenHistory}
+            onClose={() => setShowCustomModal(false)}
+          />
+        )}
+      </div>
     </div>
   );
 }
