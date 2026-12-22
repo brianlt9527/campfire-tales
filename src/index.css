@@ -231,7 +231,7 @@ button:focus-visible {
   max-width: 450px;
   height: 100dvh;
   overflow: hidden;
-  padding: max(10px, env(safe-area-inset-top)) 14px max(12px, env(safe-area-inset-bottom));
+  padding: max(10px, env(safe-area-inset-top)) 14px max(16px, env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1071,10 +1071,10 @@ button:focus-visible {
   100% { transform: rotate(360deg) scale(1); }
 }
 
-/* === 3D HEIRLOOM CARD STAGE (Portrait 2:3 Parchment & Landscape 16:9 Wide Parchment!) === */
+/* === 100% iOS Safari-Proof Two-Phase 3D Card Stage === */
 .card-stage-wrapper {
-  perspective: 1200px;
-  -webkit-perspective: 1200px;
+  perspective: 1100px;
+  -webkit-perspective: 1100px;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -1083,57 +1083,57 @@ button:focus-visible {
   width: 100%;
 }
 
-.card-3d-shell {
+.card-flip-stage {
   position: relative;
   width: 100%;
   height: 100%;
   max-height: 380px;
   min-height: 180px;
-  transform-style: preserve-3d;
-  -webkit-transform-style: preserve-3d;
-  transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+  transform: none;
+  will-change: transform, opacity;
 }
 
-.app-frame.is-landscape .card-3d-shell {
+.app-frame.is-landscape .card-flip-stage {
   max-height: none;
   min-height: 0;
 }
 
-.card-3d-shell.flipped { transform: rotateY(180deg); }
-.card-3d-shell.swapping { animation: cardSwapOut 0.32s ease-in-out; }
+.card-flip-stage.flip-out {
+  transform: rotateY(88deg) scale(0.95);
+  transition: transform 0.17s cubic-bezier(0.55, 0.05, 0.68, 0.53);
+}
+
+.card-flip-stage.flip-in-start {
+  transform: rotateY(-88deg) scale(0.95);
+  transition: none;
+}
+
+.card-flip-stage.flip-in {
+  transform: rotateY(0deg) scale(1);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.card-flip-stage.swapping {
+  animation: cardSwapOut 0.3s ease-in-out;
+}
 
 @keyframes cardSwapOut {
-  0% { opacity: 1; transform: rotateY(180deg) translateX(0); }
-  45% { opacity: 0; transform: rotateY(180deg) translateX(-38px) rotateZ(-3deg); }
-  55% { opacity: 0; transform: rotateY(180deg) translateX(38px) rotateZ(3deg); }
-  100% { opacity: 1; transform: rotateY(180deg) translateX(0); }
+  0% { opacity: 1; transform: translateX(0); }
+  45% { opacity: 0; transform: translateX(-34px) rotateZ(-2.5deg); }
+  55% { opacity: 0; transform: translateX(34px) rotateZ(2.5deg); }
+  100% { opacity: 1; transform: translateX(0); }
 }
 
-.card-face {
-  position: absolute;
-  inset: 0;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
+.card-surface {
+  position: relative;
+  width: 100%;
+  height: 100%;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
-}
-
-.card-face.face-hidden {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition: opacity 0.14s ease 0.14s, visibility 0s linear 0.28s;
-}
-
-.card-face.face-visible {
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-  transition: opacity 0.18s ease 0.16s, visibility 0s linear 0s;
+  overflow: hidden;
 }
 
 .card-back {
-  transform: rotateY(0deg) translateZ(1px);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1150,18 +1150,17 @@ button:focus-visible {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  border-radius: calc(var(--radius-lg) - 1.5px);
 }
 
 .card-back-scrim {
   position: absolute;
   inset: 0;
-  border-radius: calc(var(--radius-lg) - 1.5px);
   background: linear-gradient(180deg, rgba(10, 22, 18, 0.05) 45%, rgba(10, 20, 16, 0.85) 100%);
 }
 
 .card-back-cta {
   position: relative;
+  z-index: 2;
   padding: 8px 20px;
   border-radius: 999px;
   background: rgba(251, 245, 234, 0.96);
@@ -1173,7 +1172,6 @@ button:focus-visible {
 
 /* Portrait 2:3 vs Landscape 16:9 Archival Parchment Card Front */
 .card-front {
-  transform: rotateY(180deg) translateZ(1px);
   background-color: #fbf5ea;
   background-image: url('/art/card_parchment_bg.webp');
   background-size: 100% 100%;
@@ -1488,22 +1486,24 @@ button:focus-visible {
   100% { opacity: 0; transform: translateY(-245px) translateX(calc(var(--sway, 16px) * -0.4)) scale(0.86); }
 }
 
-/* === Native Modals / Bottom Sheets (position: absolute inside .app-frame!) === */
+/* === Native Modals / Bottom Sheets (direct child of .app-frame -> 100% edge-to-edge!) === */
 .modal-backdrop {
   position: absolute;
   inset: 0;
-  z-index: 50;
-  background: rgba(7, 5, 4, 0.74);
-  backdrop-filter: blur(8px);
+  z-index: 80;
+  background: rgba(7, 5, 4, 0.78);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding: 10px;
+  padding: max(14px, env(safe-area-inset-top)) 14px max(22px, env(safe-area-inset-bottom));
   animation: fadeIn 0.2s ease;
 }
 
 .app-frame.is-landscape .modal-backdrop {
   align-items: center;
+  padding: 12px 16px;
 }
 
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
@@ -1511,7 +1511,7 @@ button:focus-visible {
 .modal-sheet {
   width: 100%;
   max-width: 440px;
-  max-height: 86%;
+  max-height: 82%;
   overflow-y: auto;
   background: #201914;
   border: 1px solid var(--line-warm);

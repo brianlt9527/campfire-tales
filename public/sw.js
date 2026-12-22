@@ -4,17 +4,6 @@ const PRECACHE_ASSETS = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
-  '/icons/icon-192.png',
-  '/icons/icon-512.png',
-  '/icons/apple-touch-icon.png',
-  '/art/campfire_hero.webp',
-  '/art/card_back_art.webp',
-  '/art/mascot_fox.webp',
-  '/art/mascot_shiba.webp',
-  '/art/mascot_capybara.webp',
-  '/art/mascot_owl.webp',
-  '/art/mascot_bear.webp',
-  '/art/mascot_bunny.webp',
 ];
 
 self.addEventListener('install', (event) => {
@@ -41,13 +30,13 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
 
-  // App navigation: network-first with offline index.html fallback
+  // App navigation: always fetch fresh index.html with no-cache when online, fallback to cache offline!
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(new Request(request.url, { cache: 'no-cache' }))
         .then((response) => {
           const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
           return response;
         })
         .catch(() => caches.match('/index.html'))
@@ -55,7 +44,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static assets, JS/CSS bundles, artwork, and Google Fonts: cache-first with background refresh
+  // Static hashed assets, artwork, icons & fonts: cache-first with background refresh
   event.respondWith(
     caches.match(request).then((cached) => {
       const fetchPromise = fetch(request)

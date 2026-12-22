@@ -1,23 +1,16 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   Flame,
-  Plus,
-  Minus,
   Check,
-  ShieldCheck,
   SlidersHorizontal,
   ChevronRight,
-  X,
 } from 'lucide-react';
 import { getMascotById } from '../data/mascots';
 import { TOPIC_PACKS, uiText } from '../data/packs';
 import { getEligibleCards } from '../engine/deckEngine';
 
 /**
- * Full-Screen Zero-Scroll Native App Home Screen:
- * - Full-bleed Studio Ghibli 9:16 aurora campfire scene
- * - Bottom thumb-zone controls fit 100% inside 100dvh with ZERO scrolling!
- * - Native slide-up bottom sheets for Campers (Players/Mascots) and Topic Packs!
+ * Zero-Scroll Home Screen (sheets lifted cleanly to App.jsx so modal backdrops cover 100% edge-to-edge!)
  */
 export default function SetupScreen({
   lang,
@@ -26,16 +19,13 @@ export default function SetupScreen({
   progressionMode,
   setProgressionMode,
   selectedPacks,
-  onTogglePack,
   players,
-  onChangePlayerCount,
-  onUpdatePlayerName,
-  onCyclePlayerMascot,
   customCards,
   onStartGame,
+  onOpenPlayersSheet,
+  onOpenPacksSheet,
   onOpenCustomModal,
 }) {
-  const [openSheet, setOpenSheet] = useState(null); // null | 'players' | 'packs'
   const playerCount = players.length;
 
   const totalEligible = getEligibleCards({
@@ -49,7 +39,6 @@ export default function SetupScreen({
 
   return (
     <main className="home-screen">
-      {/* Upper Breathing Title over Full-Bleed Aurora & Campfire Art */}
       <div className="home-title-area">
         <h1 className="home-title">
           {uiText(lang, '深夜營火會', 'Campfire Tales')}
@@ -59,9 +48,7 @@ export default function SetupScreen({
         </p>
       </div>
 
-      {/* Bottom Native App Control Dock (Always Fits Single Screen!) */}
       <section className="home-dock" aria-label="Game setup">
-        {/* Mode Art Cards */}
         <div className="mode-art-grid">
           <button
             id="mode-board-btn"
@@ -100,7 +87,6 @@ export default function SetupScreen({
           </button>
         </div>
 
-        {/* Compact Pacing Pill (Board Mode only) */}
         {gameMode === 'board' && (
           <div className="pacing-segment" role="group" aria-label="Level pacing">
             <button
@@ -122,13 +108,12 @@ export default function SetupScreen({
           </div>
         )}
 
-        {/* 2 Compact Native Setting Tiles (Open Slide-Up Sheets!) */}
         <div className="quick-tiles-row">
           <button
             id="open-players-sheet-btn"
             type="button"
             className="quick-tile"
-            onClick={() => setOpenSheet('players')}
+            onClick={onOpenPlayersSheet}
           >
             <div className="avatar-stack">
               {players.slice(0, 3).map((p) => (
@@ -156,7 +141,7 @@ export default function SetupScreen({
             id="open-packs-sheet-btn"
             type="button"
             className="quick-tile"
-            onClick={() => setOpenSheet('packs')}
+            onClick={onOpenPacksSheet}
           >
             <div className="avatar-stack">
               {activePackObjects.slice(0, 3).map((pk) => (
@@ -175,7 +160,6 @@ export default function SetupScreen({
           </button>
         </div>
 
-        {/* Primary Launch Row */}
         <div className="launch-row">
           <button
             id="start-campfire-btn"
@@ -199,143 +183,6 @@ export default function SetupScreen({
           </button>
         </div>
       </section>
-
-      {/* === NATIVE BOTTOM SHEET 1: PLAYERS & MASCOTS === */}
-      {openSheet === 'players' && (
-        <div className="modal-backdrop" onClick={() => setOpenSheet(null)} role="dialog" aria-modal="true">
-          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-            <div className="sheet-handle" />
-            <div className="modal-header">
-              <h2 className="modal-title">{uiText(lang, '玩家與公仔', 'Campers')}</h2>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <div className="stepper">
-                  <button
-                    id="player-minus-btn"
-                    type="button"
-                    className="stepper-btn"
-                    disabled={playerCount <= 2}
-                    onClick={() => onChangePlayerCount(playerCount - 1)}
-                    aria-label="Decrease players"
-                  >
-                    <Minus size={14} />
-                  </button>
-                  <span className="stepper-val" id="player-count-display">
-                    {playerCount} {lang === 'en' ? 'P' : '人'}
-                  </span>
-                  <button
-                    id="player-plus-btn"
-                    type="button"
-                    className="stepper-btn"
-                    disabled={playerCount >= 8}
-                    onClick={() => onChangePlayerCount(playerCount + 1)}
-                    aria-label="Increase players"
-                  >
-                    <Plus size={14} />
-                  </button>
-                </div>
-                <button type="button" className="icon-btn" onClick={() => setOpenSheet(null)} aria-label="Close">
-                  <X size={16} />
-                </button>
-              </div>
-            </div>
-
-            <div className="smart-filter-pill" id="player-filter-banner">
-              <ShieldCheck size={14} style={{ flexShrink: 0 }} />
-              <span>
-                {playerCount === 2
-                  ? uiText(lang, '2人模式：自動隱藏多人指人卡', '2P Mode: Group cards hidden')
-                  : uiText(lang, `${playerCount}人模式：已解鎖多人挑戰卡`, `${playerCount}P Mode: Group cards unlocked`)}
-              </span>
-            </div>
-
-            <div className="mascot-grid">
-              {players.map((player, idx) => {
-                const mascot = getMascotById(player.mascotId);
-                return (
-                  <div className="mascot-card" key={player.id}>
-                    <button
-                      type="button"
-                      className="mascot-avatar-btn"
-                      onClick={() => onCyclePlayerMascot(player.id)}
-                      title={uiText(lang, '按公仔換造型', 'Tap to swap')}
-                    >
-                      <img src={mascot.image} alt={mascot.nameEn} />
-                    </button>
-                    <input
-                      type="text"
-                      className="mascot-name-input"
-                      value={player.name}
-                      maxLength={10}
-                      onChange={(e) => onUpdatePlayerName(player.id, e.target.value)}
-                      placeholder={`P${idx + 1}`}
-                      aria-label={`Player ${idx + 1} name`}
-                    />
-                  </div>
-                );
-              })}
-            </div>
-
-            <button type="button" className="primary-cta" onClick={() => setOpenSheet(null)}>
-              {uiText(lang, '完成', 'Done')}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* === NATIVE BOTTOM SHEET 2: TOPIC PACKS GALLERY === */}
-      {openSheet === 'packs' && (
-        <div className="modal-backdrop" onClick={() => setOpenSheet(null)} role="dialog" aria-modal="true">
-          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-            <div className="sheet-handle" />
-            <div className="modal-header">
-              <h2 className="modal-title">
-                {uiText(lang, '揀選話題包', 'Topic Packs')}
-              </h2>
-              <button type="button" className="icon-btn" onClick={() => setOpenSheet(null)} aria-label="Close">
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="pack-art-grid">
-              {TOPIC_PACKS.map((pack) => {
-                const isSelected = selectedPacks.includes(pack.id);
-                const eligibleInPack = getEligibleCards({
-                  selectedPacks: [pack.id],
-                  playerCount,
-                  levelFilter: 'all',
-                  customCards: [],
-                }).length;
-
-                return (
-                  <button
-                    key={pack.id}
-                    id={`pack-${pack.id}`}
-                    type="button"
-                    className={`pack-art-card ${isSelected ? 'selected' : ''}`}
-                    onClick={() => onTogglePack(pack.id)}
-                  >
-                    <img src={pack.art} alt={pack.nameEn} className="pack-art-img" />
-                    <div className="art-choice-scrim" />
-                    <span className="pack-art-count">{eligibleInPack}</span>
-                    {isSelected && (
-                      <span className="art-check-dot" aria-hidden="true">
-                        <Check size={12} strokeWidth={3} />
-                      </span>
-                    )}
-                    <span className="pack-art-title">
-                      {uiText(lang, pack.nameZh, pack.nameEn)}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <button type="button" className="primary-cta" onClick={() => setOpenSheet(null)}>
-              {uiText(lang, `已選 ${totalEligible} 張卡 · 完成`, `${totalEligible} Cards Selected · Done`)}
-            </button>
-          </div>
-        </div>
-      )}
     </main>
   );
 }
