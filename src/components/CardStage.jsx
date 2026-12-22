@@ -4,10 +4,9 @@ import { ACTION_ART, getLevelMeta, getPackMeta, uiText } from '../data/packs';
 import { TileIcon } from './CampIcons';
 
 /**
- * Safari-proof 3D Flippable Heirloom Card
- * - Uses clean opacity/visibility cross-fade at the 90deg midpoint + unmounts back CTA pill when flipped
- *   so iOS Safari NEVER bleeds mirrored back-face text through the front face!
- * - Zero OS emojis — uses hand-painted level medallions, pack thumbnails & action art.
+ * Heirloom 3D Flippable Card featuring our hand-painted golden pine-filigree parchment card face
+ * (card_parchment_bg.webp) and forest gold-foil card back (card_back_art.webp),
+ * 100% Safari iOS backface-bleed proof & zero-scroll sized!
  */
 export default function CardStage({
   lang,
@@ -63,12 +62,12 @@ export default function CardStage({
             <span className="card-back-cta">
               {canDrawDirectly
                 ? uiText(lang, '輕按翻開', 'Tap to Flip')
-                : uiText(lang, '先擲骰出發', 'Roll Dice First')}
+                : uiText(lang, '先擲骰', 'Roll First')}
             </span>
           )}
         </div>
 
-        {/* Face-up Tactile Parchment Card Front */}
+        {/* Face-up Hand-Painted Archival Parchment Card Front */}
         <article
           id="active-card-front"
           aria-hidden={!isFlipped}
@@ -80,7 +79,7 @@ export default function CardStage({
           <div className="card-front-top">
             {isChallenge ? (
               <span className="card-chip challenge-chip">
-                <TileIcon type="challenge" size={16} />
+                <TileIcon type="challenge" size={15} />
                 <span>
                   {activeCard
                     ? uiText(lang, activeCard.tagZh || '小挑戰', activeCard.tagEn || 'Challenge')
@@ -126,67 +125,66 @@ export default function CardStage({
             </span>
           </div>
 
-          {/* Optional Tile Event Note */}
-          {specialNote && <div className="card-event-pill">{specialNote}</div>}
+          {/* Scroll-safe center content area inside fixed-height heirloom card */}
+          <div className="card-scroll-body">
+            {specialNote && <div className="card-event-pill">{specialNote}</div>}
 
-          {/* Optional Reversed Player Banner */}
-          {reversedToPlayer && (
-            <div className="reverse-banner" id="reverse-active-banner">
-              <img src={reversedMascot.image} alt={reversedToPlayer.name} />
-              <span>
-                {uiText(
-                  lang,
-                  `反彈俾 ${reversedToPlayer.name} 回答`,
-                  `Reversed to ${reversedToPlayer.name}`
+            {reversedToPlayer && (
+              <div className="reverse-banner" id="reverse-active-banner">
+                <img src={reversedMascot.image} alt={reversedToPlayer.name} />
+                <span>
+                  {uiText(
+                    lang,
+                    `反彈俾 ${reversedToPlayer.name}`,
+                    `Reversed to ${reversedToPlayer.name}`
+                  )}
+                </span>
+              </div>
+            )}
+
+            {activeCard && (
+              <div className="card-question-wrap">
+                {(lang === 'zh' || lang === 'both') && (
+                  <p className="card-question-zh" id="card-text-zh">
+                    {activeCard.zh}
+                  </p>
                 )}
-              </span>
-            </div>
-          )}
+                {(lang === 'en' || lang === 'both') && (
+                  <p
+                    className={`card-question-en ${
+                      lang === 'en' ? 'primary-lang' : ''
+                    }`}
+                    id="card-text-en"
+                  >
+                    {activeCard.en}
+                  </p>
+                )}
 
-          {/* Main Question / Challenge Text */}
-          {activeCard && (
-            <div className="card-question-wrap">
-              {(lang === 'zh' || lang === 'both') && (
-                <p className="card-question-zh" id="card-text-zh">
-                  {activeCard.zh}
-                </p>
-              )}
-              {(lang === 'en' || lang === 'both') && (
-                <p
-                  className={`card-question-en ${
-                    lang === 'en' ? 'primary-lang' : ''
-                  }`}
-                  id="card-text-en"
-                >
-                  {activeCard.en}
-                </p>
-              )}
-
-              {isChallenge && (activeCard.tipZh || activeCard.tipEn) && (
-                <div className="card-tip-box">
-                  {lang === 'en' ? activeCard.tipEn : activeCard.tipZh}
-                </div>
-              )}
-
-              {/* Dig Deeper Contextual Follow-up */}
-              {digDeeperPrompt && (
-                <div className="dig-deeper-box" id="dig-deeper-reveal">
-                  <div className="dig-deeper-title">
-                    <img src={ACTION_ART.dig} alt="" className="chip-art-icon" />
-                    <span>{uiText(lang, '追問卡', 'Dig Deeper')}</span>
+                {isChallenge && (activeCard.tipZh || activeCard.tipEn) && (
+                  <div className="card-tip-box">
+                    {lang === 'en' ? activeCard.tipEn : activeCard.tipZh}
                   </div>
-                  {(lang === 'zh' || lang === 'both') && (
-                    <p className="dig-deeper-text-zh">{digDeeperPrompt.zh}</p>
-                  )}
-                  {(lang === 'en' || lang === 'both') && (
-                    <p className="dig-deeper-text-en">{digDeeperPrompt.en}</p>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
+                )}
 
-          {/* Clean Minimal Footer */}
+                {digDeeperPrompt && (
+                  <div className="dig-deeper-box" id="dig-deeper-reveal">
+                    <div className="dig-deeper-title">
+                      <img src={ACTION_ART.dig} alt="" className="chip-art-icon" />
+                      <span>{uiText(lang, '追問', 'Dig Deeper')}</span>
+                    </div>
+                    {(lang === 'zh' || lang === 'both') && (
+                      <p className="dig-deeper-text-zh">{digDeeperPrompt.zh}</p>
+                    )}
+                    {(lang === 'en' || lang === 'both') && (
+                      <p className="dig-deeper-text-en">{digDeeperPrompt.en}</p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Minimal Corner Footer */}
           <div className="card-footer-meta">
             <span>
               {activeCard?.maxPlayers === 2

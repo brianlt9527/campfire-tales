@@ -2,91 +2,78 @@ import React from 'react';
 import { getMascotById } from '../data/mascots';
 import { uiText } from '../data/packs';
 import CampfireFlame from './CampfireFlame';
-import { TileIcon, WoodenDiceIcon } from './CampIcons';
+import { TileIcon } from './CampIcons';
 
 /**
- * Clean 12-tile circular Campfire Board with custom storybook SVG tile symbols,
- * hopping illustrated mascot tokens, and carved wooden pip die!
+ * Hand-Painted Circular Cedarwood & 12 Mossy Stone Campfire Board!
+ * - Uses our bespoke top-down board_table_bg.webp artwork
+ * - Places the 12 interactive tiles directly on the 12 hand-painted mossy stepping stones (radius 35.2%)
+ * - Center animated flame glows right over the painted stone firepit!
  */
 export default function BoardRing({
   tiles,
   players,
   currentPlayerIndex,
   activeLevel,
-  diceValue,
-  isRolling,
   hoppingPlayerId,
-  canRoll,
-  onRollDice,
   lang,
 }) {
   const activePlayer = players[currentPlayerIndex];
 
   return (
-    <section className="board-stage" aria-label="Campfire board ring">
-      <div className="board-ring-track" />
+    <section className="board-stage" aria-label="Campfire board">
+      <div className="board-wood-disc">
+        <img
+          src="/art/board_table_bg.webp"
+          alt="Hand-painted circular campfire tabletop board"
+          className="board-table-img"
+        />
 
-      {tiles.map((tile, idx) => {
-        const angle = (idx / tiles.length) * Math.PI * 2 - Math.PI / 2;
-        const radiusPct = 42;
-        const leftPct = 50 + radiusPct * Math.cos(angle);
-        const topPct = 50 + radiusPct * Math.sin(angle);
+        {/* Living animated campfire gently pulsing over the painted center stone pit */}
+        <div className="board-fire-overlay">
+          <CampfireFlame level={activeLevel} compact />
+        </div>
 
-        const occupants = players.filter((p) => p.position === idx);
-        const isCurrentTile = activePlayer && activePlayer.position === idx;
+        {/* 12 Interactive Tile Emblems aligned cleanly onto the 12 mossy stones */}
+        {tiles.map((tile, idx) => {
+          const angle = (idx / tiles.length) * Math.PI * 2 - Math.PI / 2;
+          const radiusPct = 35.2;
+          const leftPct = 50 + radiusPct * Math.cos(angle);
+          const topPct = 50 + radiusPct * Math.sin(angle);
 
-        return (
-          <div
-            key={tile.index}
-            className={`board-tile ${isCurrentTile ? 'is-active' : ''}`}
-            data-type={tile.type}
-            style={{ left: `${leftPct}%`, top: `${topPct}%` }}
-            title={uiText(lang, tile.labelZh, tile.labelEn)}
-          >
-            <TileIcon type={tile.type} size={22} />
+          const occupants = players.filter((p) => p.position === idx);
+          const isCurrentTile = activePlayer && activePlayer.position === idx;
 
-            {occupants.length > 0 && (
-              <div className="tile-tokens">
-                {occupants.map((p) => {
-                  const mascot = getMascotById(p.mascotId);
-                  return (
-                    <img
-                      key={p.id}
-                      src={mascot.image}
-                      alt={p.name}
-                      className={`board-token ${
-                        hoppingPlayerId === p.id ? 'hopping' : ''
-                      }`}
-                    />
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        );
-      })}
+          return (
+            <div
+              key={tile.index}
+              className={`board-tile ${isCurrentTile ? 'is-active' : ''}`}
+              data-type={tile.type}
+              style={{ left: `${leftPct}%`, top: `${topPct}%` }}
+              title={uiText(lang, tile.labelZh, tile.labelEn)}
+            >
+              <TileIcon type={tile.type} size={19} />
 
-      {/* Center Animated Campfire & Wooden Pip Die */}
-      <div className="board-center">
-        <CampfireFlame level={activeLevel} />
-        <button
-          id="roll-dice-btn"
-          type="button"
-          className="dice-btn"
-          disabled={isRolling || !canRoll}
-          onClick={onRollDice}
-        >
-          <span className={`dice-svg-wrap ${isRolling ? 'rolling' : ''}`}>
-            <WoodenDiceIcon value={diceValue || 1} size={24} />
-          </span>
-          <span>
-            {isRolling
-              ? uiText(lang, '擲骰中', 'Rolling')
-              : canRoll
-                ? uiText(lang, '擲骰', 'Roll')
-                : uiText(lang, '已抽卡', 'Drawn')}
-          </span>
-        </button>
+              {occupants.length > 0 && (
+                <div className="tile-tokens">
+                  {occupants.map((p) => {
+                    const mascot = getMascotById(p.mascotId);
+                    return (
+                      <img
+                        key={p.id}
+                        src={mascot.image}
+                        alt={p.name}
+                        className={`board-token ${
+                          hoppingPlayerId === p.id ? 'hopping' : ''
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
     </section>
   );

@@ -10,6 +10,7 @@ import {
   WifiOff,
   CheckCircle2,
   X,
+  Sparkles,
 } from 'lucide-react';
 import { MASCOTS, getMascotById } from './data/mascots';
 import { getLevelMeta, uiText } from './data/packs';
@@ -31,6 +32,7 @@ import CardStage from './components/CardStage';
 import ActionBar from './components/ActionBar';
 import ReactionOverlay from './components/ReactionOverlay';
 import CustomCardModal from './components/CustomCardModal';
+import { WoodenDiceIcon } from './components/CampIcons';
 
 function makeDefaultPlayers(count = 2) {
   return Array.from({ length: count }, (_, idx) => {
@@ -52,8 +54,6 @@ function warmthToLevel(warmth) {
 }
 
 export default function App() {
-  // === Global Settings & Offline Status ===
-  // Default 'both': clean minimal Cantonese UI + bilingual Cantonese & English question cards!
   const [lang, setLang] = useState('both'); // 'zh' | 'both' | 'en'
   const [soundOn, setSoundOn] = useState(true);
   const [isOffline, setIsOffline] = useState(
@@ -61,7 +61,7 @@ export default function App() {
   );
   const [swReady, setSwReady] = useState(false);
 
-  // === Lobby Setup State ===
+  // Lobby Setup State
   const [screen, setScreen] = useState('setup');
   const [gameMode, setGameMode] = useState('board'); // 'board' | 'cards'
   const [progressionMode, setProgressionMode] = useState('progressive');
@@ -70,7 +70,7 @@ export default function App() {
   const [customCards, setCustomCards] = useState(() => loadCustomCards());
   const [showCustomModal, setShowCustomModal] = useState(false);
 
-  // === Active Game State ===
+  // Active Game State
   const [boardTiles, setBoardTiles] = useState(() => generateProceduralBoard());
   const [currentPlayerIndex, setCurrentPlayerIndex] = useState(0);
   const [warmthPoints, setWarmthPoints] = useState(0);
@@ -81,6 +81,7 @@ export default function App() {
   const [isRolling, setIsRolling] = useState(false);
   const [hoppingPlayerId, setHoppingPlayerId] = useState(null);
   const [turnRolled, setTurnRolled] = useState(false);
+  const [showBoardCardView, setShowBoardCardView] = useState(false);
 
   const [activeCard, setActiveCard] = useState(null);
   const [cardKind, setCardKind] = useState('topic');
@@ -101,7 +102,6 @@ export default function App() {
     reverse: 3,
   });
 
-  // === Animations, Reactions & Toasts ===
   const [stokedPulse, setStokedPulse] = useState(0);
   const [reactionBursts, setReactionBursts] = useState([]);
   const [toast, setToast] = useState(null);
@@ -134,12 +134,12 @@ export default function App() {
   const showToast = (msg) => {
     setToast(msg);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToast(null), 2200);
+    toastTimerRef.current = setTimeout(() => setToast(null), 2000);
   };
 
   const isProgressiveBoard = gameMode === 'board' && progressionMode === 'progressive';
   const activeLevel = useMemo(() => {
-    if (screen === 'setup') return 2;
+    if (screen === 'setup') return 4;
     if (isFlipped && activeCard?.level) return activeCard.level;
     if (isProgressiveBoard) return warmthToLevel(warmthPoints);
     if (levelFilter === 'mixed') return 2;
@@ -200,7 +200,7 @@ export default function App() {
     );
   };
 
-  // === Custom Cards (100% Offline localStorage) ===
+  // === Custom Cards (Offline localStorage) ===
   const handleAddCustomCard = (payload) => {
     const newCard = {
       id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -244,7 +244,7 @@ export default function App() {
     showToast(uiText(lang, '已重新洗牌', 'Deck reshuffled'));
   };
 
-  // === Smart Card Drawing Core ===
+  // === Smart Card Drawing ===
   const pullTopicCard = (overrideLevel = null, note = null) => {
     const targetLevel =
       overrideLevel ?? (isProgressiveBoard ? warmthToLevel(warmthPoints) : levelFilter);
@@ -289,7 +289,7 @@ export default function App() {
     return ch;
   };
 
-  // === Start New Session ===
+  // === Launch Session ===
   const handleStartGame = () => {
     const sanitizedPlayers = players.map((p, idx) => ({
       ...p,
@@ -302,6 +302,7 @@ export default function App() {
     setWarmthPoints(0);
     setTurnNumber(1);
     setTurnRolled(false);
+    setShowBoardCardView(false);
     setIsRolling(false);
     setDiceValue(1);
     setSessionDrawnIds([]);
@@ -323,7 +324,7 @@ export default function App() {
     setScreen('play');
   };
 
-  // === Board Mode: Roll Dice & Animated Hop ===
+  // === Board Mode: Roll Dice -> Hop -> Smoothly Present Card Stage ===
   const handleRollDice = () => {
     if (isRolling || turnRolled) return;
     setIsRolling(true);
@@ -372,7 +373,7 @@ export default function App() {
             setIsRolling(false);
             setTurnRolled(true);
             resolveBoardTile(boardTiles[nextPos]);
-          }, 260);
+          }, 300);
           rollTimersRef.current.push(finishTimer);
         }
       }, step * 220);
@@ -390,14 +391,7 @@ export default function App() {
 
     if (tile.type === 'challenge') {
       pullChallengeCard();
-      setTimeout(() => {
-        soundEngine.playCardFlip();
-        setIsFlipped(true);
-      }, 220);
-      return;
-    }
-
-    if (tile.type === 'loot') {
+    } else if (tile.type === 'loot') {
       setActionCounts((prev) => ({
         pass: prev.pass + 1,
         dig: prev.dig + 1,
@@ -406,16 +400,9 @@ export default function App() {
       soundEngine.playReaction();
       pullTopicCard(
         currLv,
-        uiText(lang, '營地補給 · 全部功能卡 +1', 'Supply Drop · All Action Cards +1')
+        uiText(lang, '營地補給 · 全部功能卡 +1', 'Supply Drop · All Actions +1')
       );
-      setTimeout(() => {
-        soundEngine.playCardFlip();
-        setIsFlipped(true);
-      }, 240);
-      return;
-    }
-
-    if (tile.type === 'stoke') {
+    } else if (tile.type === 'stoke') {
       const nextWarmth = currWarmth + 2;
       setWarmthPoints(nextWarmth);
       setStokedPulse((n) => n + 1);
@@ -425,45 +412,32 @@ export default function App() {
         : levelFilter === 'mixed'
           ? 'mixed'
           : Math.min(4, Number(levelFilter) + 1);
-
       pullTopicCard(
         boostedLv,
         uiText(lang, '加柴升溫 · 夜空更深', 'Fire Stoked · Deeper Level')
       );
-      setTimeout(() => {
-        soundEngine.playCardFlip();
-        setIsFlipped(true);
-      }, 260);
-      return;
-    }
-
-    if (tile.type === 'star') {
+    } else if (tile.type === 'star') {
       const deeperLv = currLv === 'mixed' ? 4 : Math.min(4, Number(currLv) + 1);
       soundEngine.playDigDeeper();
       pullTopicCard(
         deeperLv,
         uiText(lang, `星夜深潛 · 直達 Lv.${deeperLv}`, `Deep Spark · Lv.${deeperLv}`)
       );
-      setTimeout(() => {
-        soundEngine.playCardFlip();
-        setIsFlipped(true);
-      }, 240);
-      return;
+    } else {
+      pullTopicCard(currLv);
     }
 
-    pullTopicCard(currLv);
+    // Smoothly transition into the full-screen zero-scroll Card Stage and auto-flip!
+    setShowBoardCardView(true);
     setTimeout(() => {
       soundEngine.playCardFlip();
       setIsFlipped(true);
-    }, 220);
+    }, 280);
   };
 
   // === Card Flip Trigger ===
   const handleCardBackTap = () => {
-    if (gameMode === 'board' && !turnRolled) {
-      showToast(uiText(lang, '先按上面「擲骰」', 'Roll the dice first'));
-      return;
-    }
+    if (gameMode === 'board' && !turnRolled) return;
     if (!activeCard) {
       const drawn = pullTopicCard();
       if (!drawn) return;
@@ -488,12 +462,13 @@ export default function App() {
         setStokedPulse((n) => n + 1);
         soundEngine.playStokeFire();
         showToast(
-          uiText(lang, `已升溫至 Lv.${meta.level} ${meta.shortZh}`, `Warmed up to Lv.${meta.level} ${meta.shortEn}`)
+          uiText(lang, `已升溫至 Lv.${meta.level} ${meta.shortZh}`, `Warmed up to Lv.${meta.level}`)
         );
       }
     }
 
     if (gameMode === 'board') {
+      setShowBoardCardView(false);
       setTurnRolled(false);
       setIsFlipped(false);
       setActiveCard(null);
@@ -507,7 +482,7 @@ export default function App() {
         const drawn = pullTopicCard();
         if (drawn) setIsFlipped(true);
         setIsSwapping(false);
-      }, 170);
+      }, 160);
     }
   };
 
@@ -517,31 +492,24 @@ export default function App() {
   const handlePassCard = () => {
     if (!isFlipped) return;
     if (!unlimitedActions && actionCounts.pass <= 0) return;
-
     if (!unlimitedActions) {
       setActionCounts((prev) => ({ ...prev, pass: prev.pass - 1 }));
     }
-
     setIsSwapping(true);
     soundEngine.playCardFlip();
     setTimeout(() => {
-      if (cardKind === 'challenge') {
-        pullChallengeCard();
-      } else {
-        pullTopicCard(activeCard?.level || null);
-      }
+      if (cardKind === 'challenge') pullChallengeCard();
+      else pullTopicCard(activeCard?.level || null);
       setIsSwapping(false);
-    }, 170);
+    }, 160);
   };
 
   const handleDigDeeper = () => {
     if (!isFlipped || cardKind !== 'topic' || !activeCard) return;
     if (!unlimitedActions && actionCounts.dig <= 0) return;
-
     if (!unlimitedActions && !digDeeperPrompt) {
       setActionCounts((prev) => ({ ...prev, dig: prev.dig - 1 }));
     }
-
     const prompt = pickRandomDigDeeper(activeCard, digDeeperPrompt?.zh);
     setDigDeeperPrompt(prompt);
     soundEngine.playDigDeeper();
@@ -550,7 +518,6 @@ export default function App() {
   const handleReverseCard = () => {
     if (!isFlipped) return;
     if (!unlimitedActions && actionCounts.reverse <= 0) return;
-
     const others = players.filter((_, idx) => idx !== currentPlayerIndex);
     if (others.length === 1) {
       applyReverseTarget(others[0]);
@@ -568,7 +535,7 @@ export default function App() {
     soundEngine.playReverse();
   };
 
-  // === Illustrated Reaction Sticker Burst ===
+  // === Illustrated Reaction Stickers ===
   const handleTriggerReaction = (sticker) => {
     soundEngine.playReaction();
     const uid = `${Date.now()}-${Math.random()}`;
@@ -576,7 +543,7 @@ export default function App() {
       ...sticker,
       uid,
       leftPct: 16 + Math.random() * 68,
-      sway: (Math.random() > 0.5 ? 1 : -1) * (14 + Math.random() * 24),
+      sway: (Math.random() > 0.5 ? 1 : -1) * (14 + Math.random() * 22),
     };
     setReactionBursts((prev) => [...prev.slice(-8), burst]);
     setTimeout(() => {
@@ -597,11 +564,10 @@ export default function App() {
   const handleToggleInGameMode = () => {
     const nextMode = gameMode === 'board' ? 'cards' : 'board';
     setGameMode(nextMode);
+    setShowBoardCardView(false);
     soundEngine.playCardFlip();
     if (nextMode === 'cards') {
-      if (isProgressiveBoard) {
-        setLevelFilter(warmthToLevel(warmthPoints));
-      }
+      if (isProgressiveBoard) setLevelFilter(warmthToLevel(warmthPoints));
     } else {
       setTurnRolled(Boolean(activeCard && isFlipped));
     }
@@ -619,8 +585,11 @@ export default function App() {
     }
   };
 
+  const isBoardView = screen === 'play' && gameMode === 'board' && !showBoardCardView;
+  const isCardView = screen === 'play' && (gameMode === 'cards' || showBoardCardView);
+
   return (
-    <div className="app-shell" data-level={activeLevel}>
+    <div className="app-viewport" data-level={activeLevel}>
       <AmbientSky level={activeLevel} stokedPulse={stokedPulse} />
       <ReactionOverlay bursts={reactionBursts} lang={lang} />
 
@@ -630,21 +599,19 @@ export default function App() {
         </div>
       )}
 
-      <div className="app-container">
-        {/* Clean Minimal Top Bar */}
+      {/* Full-Screen Fixed 100dvh App Canvas (Zero Vertical Scroll!) */}
+      <div className={`app-frame ${screen === 'setup' ? 'is-home' : ''}`}>
+        {screen === 'setup' && (
+          <div className="home-bg-layer" aria-hidden="true">
+            <img src="/art/home_backdrop.webp" alt="" className="home-bg-img" />
+            <div className="home-bg-scrim" />
+          </div>
+        )}
+
+        {/* Slim Native Top App Bar */}
         <header className="top-bar">
           <div className="top-bar-left">
-            {screen === 'play' ? (
-              <button
-                id="back-to-setup-btn"
-                type="button"
-                className="icon-btn"
-                onClick={() => setScreen('setup')}
-              >
-                <ArrowLeft size={15} />
-                <span>{uiText(lang, '大堂', 'Lobby')}</span>
-              </button>
-            ) : (
+            {screen === 'setup' ? (
               <span
                 className={`offline-badge ${isOffline ? 'is-offline' : ''}`}
                 id="offline-status-badge"
@@ -652,12 +619,47 @@ export default function App() {
                 {isOffline ? <WifiOff size={12} /> : <CheckCircle2 size={12} />}
                 <span>
                   {isOffline
-                    ? uiText(lang, '離線模式', 'Offline')
+                    ? uiText(lang, '離線中', 'Offline')
                     : swReady
-                      ? uiText(lang, '已可離線', 'Offline Ready')
-                      : uiText(lang, '支援離線', 'Offline Ready')}
+                      ? uiText(lang, '可離線', 'Offline Ready')
+                      : uiText(lang, '支援離線', 'Offline')}
                 </span>
               </span>
+            ) : showBoardCardView ? (
+              <button
+                id="peek-board-btn"
+                type="button"
+                className="icon-btn"
+                onClick={() => setShowBoardCardView(false)}
+              >
+                <ArrowLeft size={15} />
+                <span>{uiText(lang, '棋盤', 'Board')}</span>
+              </button>
+            ) : (
+              <>
+                <button
+                  id="back-to-setup-btn"
+                  type="button"
+                  className="icon-btn icon-only"
+                  onClick={() => setScreen('setup')}
+                  aria-label={uiText(lang, '大堂', 'Home')}
+                >
+                  <ArrowLeft size={16} />
+                </button>
+                <button
+                  id="switch-ingame-mode-btn"
+                  type="button"
+                  className="icon-btn"
+                  onClick={handleToggleInGameMode}
+                >
+                  {gameMode === 'board' ? <Layers size={14} /> : <Compass size={14} />}
+                  <span>
+                    {gameMode === 'board'
+                      ? uiText(lang, '純卡', 'Cards')
+                      : uiText(lang, '棋盤', 'Board')}
+                  </span>
+                </button>
+              </>
             )}
           </div>
 
@@ -692,16 +694,16 @@ export default function App() {
             <button
               id="sound-toggle-btn"
               type="button"
-              className="icon-btn"
+              className="icon-btn icon-only"
               onClick={() => setSoundOn((s) => !s)}
-              aria-label={soundOn ? 'Mute sound' : 'Enable sound'}
+              aria-label={soundOn ? 'Mute' : 'Unmute'}
             >
-              {soundOn ? <Volume2 size={16} /> : <VolumeX size={16} />}
+              {soundOn ? <Volume2 size={15} /> : <VolumeX size={15} />}
             </button>
           </div>
         </header>
 
-        {/* === SCREEN 1: VISUAL LOBBY === */}
+        {/* === SCREEN 1: FULL-BLEED ZERO-SCROLL HOME === */}
         {screen === 'setup' && (
           <SetupScreen
             lang={lang}
@@ -721,37 +723,9 @@ export default function App() {
           />
         )}
 
-        {/* === SCREEN 2: ACTIVE GAME === */}
-        {screen === 'play' && (
-          <main className="game-screen">
-            {/* Compact Mode Switch & Deck Button */}
-            <div className="utility-strip">
-              <button
-                id="switch-ingame-mode-btn"
-                type="button"
-                className="icon-btn"
-                onClick={handleToggleInGameMode}
-              >
-                {gameMode === 'board' ? <Layers size={14} /> : <Compass size={14} />}
-                <span>
-                  {gameMode === 'board'
-                    ? uiText(lang, '純卡模式', 'Pure Cards')
-                    : uiText(lang, '棋盤模式', 'Board Mode')}
-                </span>
-              </button>
-
-              <button
-                id="ingame-custom-btn"
-                type="button"
-                className="icon-btn"
-                onClick={() => setShowCustomModal(true)}
-              >
-                <SlidersHorizontal size={14} />
-                <span>{uiText(lang, '牌庫', 'Deck')}</span>
-              </button>
-            </div>
-
-            {/* Illustrated Level Medallion Strip */}
+        {/* === SCREEN 2A: FULL-SCREEN ZERO-SCROLL BOARD STAGE === */}
+        {isBoardView && (
+          <main className="app-stage">
             <LevelBar
               lang={lang}
               isProgressive={isProgressiveBoard}
@@ -762,57 +736,131 @@ export default function App() {
               onStokeFire={handleManualStoke}
             />
 
-            {/* Clean Active Camper Row */}
-            <section className="turn-banner" aria-label="Current player">
-              <div className="turn-avatar-wrap">
-                <img
-                  src={currentMascot.image}
-                  alt={currentPlayer.name}
-                  className="turn-avatar"
-                />
-              </div>
+            <section className="turn-pill-row" aria-label="Current player">
+              <img
+                src={currentMascot.image}
+                alt={currentPlayer.name}
+                className="turn-avatar"
+              />
               <div className="turn-text">
-                <div className="turn-kicker">
-                  {uiText(lang, '今輪主角', 'Up Next')}
-                </div>
-                <div className="turn-name" id="current-player-name">
+                <span className="turn-kicker">{uiText(lang, '輪到你', 'Your Turn')}</span>
+                <span className="turn-name" id="current-player-name">
                   {currentPlayer.name}
-                </div>
+                </span>
               </div>
               <div className="turn-roster-dots" aria-hidden="true">
-                {players.map((p, idx) => {
-                  const m = getMascotById(p.mascotId);
-                  return (
-                    <img
-                      key={p.id}
-                      src={m.image}
-                      alt={p.name}
-                      className={`mini-roster-avatar ${
-                        idx === currentPlayerIndex ? 'active' : ''
-                      }`}
-                    />
-                  );
-                })}
+                {players.map((p, idx) => (
+                  <img
+                    key={p.id}
+                    src={getMascotById(p.mascotId).image}
+                    alt=""
+                    className={`mini-roster-avatar ${idx === currentPlayerIndex ? 'active' : ''}`}
+                  />
+                ))}
               </div>
+              <button
+                id="ingame-custom-btn"
+                type="button"
+                className="icon-btn icon-only"
+                onClick={() => setShowCustomModal(true)}
+                aria-label={uiText(lang, '牌庫', 'Deck')}
+              >
+                <SlidersHorizontal size={14} />
+              </button>
             </section>
 
-            {/* BOARD MODE: Circular Campfire Board Ring */}
-            {gameMode === 'board' && (
-              <BoardRing
-                tiles={boardTiles}
-                players={players}
-                currentPlayerIndex={currentPlayerIndex}
-                activeLevel={activeLevel}
-                diceValue={diceValue}
-                isRolling={isRolling}
-                hoppingPlayerId={hoppingPlayerId}
-                canRoll={!turnRolled}
-                onRollDice={handleRollDice}
+            {/* Full Center Hand-Painted Wooden 12-Stone Board */}
+            <BoardRing
+              tiles={boardTiles}
+              players={players}
+              currentPlayerIndex={currentPlayerIndex}
+              activeLevel={activeLevel}
+              hoppingPlayerId={hoppingPlayerId}
+              lang={lang}
+            />
+
+            {/* Bottom Thumb Roll Dock */}
+            <div className="board-bottom-dock">
+              {turnRolled && activeCard ? (
+                <button
+                  id="reopen-card-btn"
+                  type="button"
+                  className="primary-cta"
+                  onClick={() => setShowBoardCardView(true)}
+                >
+                  <Sparkles size={18} />
+                  <span>{uiText(lang, '睇返今輪卡牌', 'View Current Card')}</span>
+                </button>
+              ) : (
+                <button
+                  id="roll-dice-btn"
+                  type="button"
+                  className="primary-cta dice-primary-cta"
+                  disabled={isRolling}
+                  onClick={handleRollDice}
+                >
+                  <span className={`dice-svg-wrap ${isRolling ? 'rolling' : ''}`}>
+                    <WoodenDiceIcon value={diceValue || 1} size={24} />
+                  </span>
+                  <span>
+                    {isRolling
+                      ? uiText(lang, '擲骰中…', 'Rolling…')
+                      : uiText(lang, '擲骰行棋', 'Roll Dice')}
+                  </span>
+                </button>
+              )}
+            </div>
+          </main>
+        )}
+
+        {/* === SCREEN 2B / 2C: FULL-SCREEN ZERO-SCROLL CARD STAGE === */}
+        {isCardView && (
+          <main className="app-stage card-mode-stage">
+            {gameMode === 'cards' && (
+              <LevelBar
                 lang={lang}
+                isProgressive={false}
+                activeLevel={activeLevel}
+                levelFilter={levelFilter}
+                onSelectLevelFilter={handleSelectFreeLevel}
+                warmthPoints={warmthPoints}
+                onStokeFire={handleManualStoke}
               />
             )}
 
-            {/* Safari-Proof 3D Heirloom Card Stage */}
+            <section className="turn-pill-row compact" aria-label="Current player">
+              <img
+                src={currentMascot.image}
+                alt={currentPlayer.name}
+                className="turn-avatar small"
+              />
+              <div className="turn-text">
+                <span className="turn-name" id="current-player-name">
+                  {currentPlayer.name}
+                </span>
+              </div>
+              <div className="turn-roster-dots" aria-hidden="true">
+                {players.map((p, idx) => (
+                  <img
+                    key={p.id}
+                    src={getMascotById(p.mascotId).image}
+                    alt=""
+                    className={`mini-roster-avatar ${idx === currentPlayerIndex ? 'active' : ''}`}
+                  />
+                ))}
+              </div>
+              <button
+                id="ingame-custom-btn"
+                type="button"
+                className="icon-btn icon-only"
+                onClick={() => setShowCustomModal(true)}
+                aria-label={uiText(lang, '牌庫', 'Deck')}
+              >
+                <SlidersHorizontal size={14} />
+              </button>
+            </section>
+
+            {/* Center Flexible Heirloom Card */}
             <CardStage
               lang={lang}
               activeCard={activeCard}
@@ -827,40 +875,41 @@ export default function App() {
               canDrawDirectly={gameMode === 'cards' || turnRolled}
             />
 
-            {/* Illustrated Action Medallions & Woodland Reaction Stickers */}
-            <ActionBar
-              lang={lang}
-              isFlipped={isFlipped}
-              cardKind={cardKind}
-              unlimitedActions={unlimitedActions}
-              actionCounts={actionCounts}
-              onPass={handlePassCard}
-              onDigDeeper={handleDigDeeper}
-              onReverse={handleReverseCard}
-              onReaction={handleTriggerReaction}
-            />
+            {/* Bottom Fixed Thumb Controls */}
+            <div className="card-bottom-dock">
+              <ActionBar
+                lang={lang}
+                isFlipped={isFlipped}
+                cardKind={cardKind}
+                unlimitedActions={unlimitedActions}
+                actionCounts={actionCounts}
+                onPass={handlePassCard}
+                onDigDeeper={handleDigDeeper}
+                onReverse={handleReverseCard}
+                onReaction={handleTriggerReaction}
+              />
 
-            {/* Next Turn CTA */}
-            {isFlipped && (
               <button
                 id="next-turn-btn"
                 type="button"
-                className="primary-cta"
-                onClick={handleNextTurn}
+                className="primary-cta compact-cta"
+                onClick={isFlipped ? handleNextTurn : handleCardBackTap}
               >
                 <span>
-                  {gameMode === 'board'
-                    ? uiText(lang, '下一位玩家', 'Next Camper')
-                    : uiText(lang, '下一張卡', 'Next Card')}
+                  {!isFlipped
+                    ? uiText(lang, '翻開卡牌', 'Flip Card')
+                    : gameMode === 'board'
+                      ? uiText(lang, '下一位玩家', 'Next Camper')
+                      : uiText(lang, '下一張卡', 'Next Card')}
                 </span>
                 <ArrowRight size={18} />
               </button>
-            )}
+            </div>
           </main>
         )}
       </div>
 
-      {/* Reverse Target Picker Modal (3+ Players) */}
+      {/* Reverse Target Picker Sheet (3+ Players) */}
       {showReversePicker && (
         <div
           className="modal-backdrop"
@@ -869,13 +918,14 @@ export default function App() {
           aria-modal="true"
         >
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="sheet-handle" />
             <div className="modal-header">
               <h2 className="modal-title">
                 {uiText(lang, '反彈俾邊位？', 'Bounce to who?')}
               </h2>
               <button
                 type="button"
-                className="icon-btn"
+                className="icon-btn icon-only"
                 onClick={() => setShowReversePicker(false)}
               >
                 <X size={16} />

@@ -4,7 +4,7 @@ import { LEVELS, getLevelMeta, uiText } from '../data/packs';
 import { ShuffleCompassIcon } from './CampIcons';
 
 /**
- * Illustrated Level Medallion Strip (Free Level tabs OR Progressive Warmth Bar) — Zero Emojis!
+ * Ultra-compact single-row Illustrated Level Medallion Strip
  */
 export default function LevelBar({
   lang,
@@ -20,55 +20,45 @@ export default function LevelBar({
   if (isProgressive) {
     const pct = Math.min(100, Math.round((warmthPoints / 10) * 100));
     return (
-      <section className="level-strip" aria-label="Campfire depth progress">
-        <div className="warmth-progress-wrap">
-          <div className="warmth-header">
-            <span className="warmth-stage-label">
-              <img
-                src={currentMeta.badge}
-                alt={currentMeta.shortEn}
-                className="inline-badge-img"
-              />
+      <section className="level-bar-compact" aria-label="Campfire warmth">
+        <div className="warmth-inline">
+          <img
+            src={currentMeta.badge}
+            alt={currentMeta.shortEn}
+            className="inline-badge-img"
+          />
+          <div className="warmth-center-col">
+            <div className="warmth-mini-head">
               <span>
                 Lv.{currentMeta.level} {uiText(lang, currentMeta.shortZh, currentMeta.shortEn)}
               </span>
-            </span>
-
-            {activeLevel < 4 && (
-              <button
-                id="stoke-fire-btn"
-                type="button"
-                className="stoke-mini-btn"
-                onClick={onStokeFire}
-              >
-                <Flame size={13} />
-                <span>{uiText(lang, '加柴升溫', 'Stoke')}</span>
-              </button>
-            )}
-          </div>
-
-          <div className="warmth-track">
-            <div className="warmth-fill" style={{ width: `${Math.max(10, pct)}%` }} />
-          </div>
-
-          <div className="warmth-medallions">
-            {LEVELS.map((lv) => (
-              <span
-                key={lv.level}
-                className={`warmth-step ${activeLevel >= lv.level ? 'reached' : ''}`}
-              >
-                <img src={lv.badge} alt={`Lv.${lv.level}`} />
-                <span>Lv.{lv.level}</span>
+              <span className="warmth-sky-tag">
+                {uiText(lang, currentMeta.skyLabelZh, currentMeta.skyLabelEn)}
               </span>
-            ))}
+            </div>
+            <div className="warmth-track">
+              <div className="warmth-fill" style={{ width: `${Math.max(12, pct)}%` }} />
+            </div>
           </div>
+
+          {activeLevel < 4 && (
+            <button
+              id="stoke-fire-btn"
+              type="button"
+              className="stoke-mini-btn"
+              onClick={onStokeFire}
+            >
+              <Flame size={13} />
+              <span>{uiText(lang, '加柴', 'Stoke')}</span>
+            </button>
+          )}
         </div>
       </section>
     );
   }
 
   return (
-    <section className="level-strip" aria-label="Choose conversation depth">
+    <section className="level-bar-compact" aria-label="Choose depth level">
       <div className="level-tabs">
         <button
           id="lv-tab-mixed"
@@ -77,7 +67,7 @@ export default function LevelBar({
           onClick={() => onSelectLevelFilter('mixed')}
         >
           <span className="lv-medallion-wrap">
-            <ShuffleCompassIcon size={32} />
+            <ShuffleCompassIcon size={30} />
           </span>
           <span>{uiText(lang, '隨機', 'Mix')}</span>
         </button>
