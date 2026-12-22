@@ -124,6 +124,18 @@ export default function App() {
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
   const rollTimersRef = useRef([]);
+  const spinIntervalRef = useRef(null);
+
+  const cancelPendingRoll = () => {
+    if (spinIntervalRef.current) {
+      clearInterval(spinIntervalRef.current);
+      spinIntervalRef.current = null;
+    }
+    rollTimersRef.current.forEach(clearTimeout);
+    rollTimersRef.current = [];
+    setIsRolling(false);
+    setHoppingPlayerId(null);
+  };
 
   useEffect(() => {
     soundEngine.setEnabled(soundOn);
@@ -152,6 +164,7 @@ export default function App() {
       window.removeEventListener('offline', goOffline);
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('orientationchange', handleResize);
+      if (spinIntervalRef.current) clearInterval(spinIntervalRef.current);
       rollTimersRef.current.forEach(clearTimeout);
     };
   }, []);
@@ -358,6 +371,7 @@ export default function App() {
   // === Board Mode: Roll Dice -> Hop -> Auto Flip Card ===
   const handleRollDice = () => {
     if (isRolling || turnRolled) return;
+    cancelPendingRoll();
     setIsRolling(true);
     setIsFlipped(false);
     setActiveCard(null);
@@ -369,11 +383,12 @@ export default function App() {
     const steps = Math.floor(Math.random() * 4) + 1;
 
     let ticks = 0;
-    const spinInterval = setInterval(() => {
+    spinIntervalRef.current = setInterval(() => {
       ticks += 1;
       setDiceValue(((ticks + Math.floor(Math.random() * 6)) % 6) + 1);
       if (ticks >= 7) {
-        clearInterval(spinInterval);
+        clearInterval(spinIntervalRef.current);
+        spinIntervalRef.current = null;
         setDiceValue(steps);
         animatePlayerHops(steps);
       }
@@ -459,10 +474,11 @@ export default function App() {
     }
 
     setShowBoardCardView(true);
-    setTimeout(() => {
+    const flipTimer = setTimeout(() => {
       soundEngine.playCardFlip();
       setIsFlipped(true);
     }, 240);
+    rollTimersRef.current.push(flipTimer);
   };
 
   // === Card Flip Trigger ===
@@ -481,6 +497,7 @@ export default function App() {
 
   // === Next Turn / Next Card ===
   const handleNextTurn = () => {
+    cancelPendingRoll();
     const nextIdx = (currentPlayerIndex + 1) % players.length;
     setCurrentPlayerIndex(nextIdx);
     setTurnNumber((n) => n + 1);
@@ -548,13 +565,15 @@ export default function App() {
     soundEngine.playDigDeeper();
   };
 
+  const activeResponderId = reversedToPlayer?.id || currentPlayer?.id;
+
   const handleReverseCard = () => {
     if (!isFlipped) return;
     if (!unlimitedActions && actionCounts.reverse <= 0) return;
-    const others = players.filter((_, idx) => idx !== currentPlayerIndex);
-    if (others.length === 1) {
-      applyReverseTarget(others[0]);
-    } else {
+    const eligibleTargets = players.filter((p) => p.id !== activeResponderId);
+    if (eligibleTargets.length === 1) {
+      applyReverseTarget(eligibleTargets[0]);
+    } else if (eligibleTargets.length > 1) {
       setShowReversePicker(true);
     }
   };
@@ -595,6 +614,7 @@ export default function App() {
   };
 
   const handleToggleInGameMode = () => {
+    cancelPendingRoll();
     const nextMode = gameMode === 'board' ? 'cards' : 'board';
     setGameMode(nextMode);
     setShowBoardCardView(false);
@@ -691,7 +711,10 @@ export default function App() {
                   id="back-to-setup-btn"
                   type="button"
                   className="icon-btn icon-only"
-                  onClick={() => setScreen('setup')}
+                  onClick={() => {
+                    cancelPendingRoll();
+                    setScreen('setup');
+                  }}
                   aria-label={uiText(lang, '大堂', 'Home')}
                 >
                   <ArrowLeft size={15} />
@@ -1205,7 +1228,7 @@ export default function App() {
               </div>
               <div className="target-grid">
                 {players
-                  .filter((_, idx) => idx !== currentPlayerIndex)
+                  .filter((p) => p.id !== activeResponderId)
                   .map((p) => {
                     const m = getMascotById(p.mascotId);
                     return (

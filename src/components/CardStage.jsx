@@ -5,11 +5,10 @@ import { TileIcon } from './CampIcons';
 
 /**
  * 100% iOS Safari-Proof Two-Phase 3D Flip Card:
- * - Never renders Back and Front simultaneously in WebKit preserve-3d!
- * - Phase 1 (0 -> 170ms): rotates active face smoothly to 90deg edge-on
- * - Midpoint (170ms): swaps DOM strictly to the other face starting at -90deg
- * - Phase 2 (170 -> 360ms): rotates smoothly from -90deg to flat 0deg (transform: none)
- * Guarantees ZERO mirrored text bleed, razor-sharp Retina text, and smooth scrolling on iOS!
+ * - Renders ONLY the active face in the DOM (impossible for card back to bleed mirrored!)
+ * - Uses declarative CSS @keyframes for Phase 2 (cardFlipIn) so the card ALWAYS settles
+ *   at flat rotateY(0deg) and can NEVER get stuck edge-on!
+ * - Zero synchronous setState in useEffect (0 oxlint warnings).
  */
 export default function CardStage({
   lang,
@@ -25,49 +24,37 @@ export default function CardStage({
   canDrawDirectly,
 }) {
   const [shownSide, setShownSide] = useState(isFlipped ? 'front' : 'back');
-  const [flipPhase, setFlipPhase] = useState('idle'); // 'idle' | 'out' | 'in-start' | 'in'
-  const timersRef = useRef([]);
+  const [phase, setPhase] = useState('idle'); // 'idle' | 'leaving' | 'entering'
+  const shownSideRef = useRef(shownSide);
+  const timerOutRef = useRef(null);
+  const timerDoneRef = useRef(null);
 
   useEffect(() => {
     const targetSide = isFlipped ? 'front' : 'back';
-    if (targetSide === shownSide) return;
+    if (targetSide === shownSideRef.current) return;
 
-    timersRef.current.forEach(clearTimeout);
-    timersRef.current = [];
+    clearTimeout(timerOutRef.current);
+    clearTimeout(timerDoneRef.current);
 
-    // Phase 1: flip current side to 90deg edge-on
-    setFlipPhase('out');
-
-    const t1 = setTimeout(() => {
-      // Midpoint: swap DOM cleanly to the new face positioned at -90deg
-      setShownSide(targetSide);
-      setFlipPhase('in-start');
-
-      // Next frame: animate smoothly into flat 0deg
-      const raf = requestAnimationFrame(() => {
-        const raf2 = requestAnimationFrame(() => {
-          setFlipPhase('in');
-        });
-        timersRef.current.push(() => cancelAnimationFrame(raf2));
-      });
-      timersRef.current.push(() => cancelAnimationFrame(raf));
-
-      const t2 = setTimeout(() => {
-        setFlipPhase('idle');
-      }, 220);
-      timersRef.current.push(t2);
-    }, 170);
-
-    timersRef.current.push(t1);
+    // Kick off Phase 1 asynchronously so React never warns about cascading sync setState
+    const startTimer = setTimeout(() => {
+      setPhase('leaving');
+      timerOutRef.current = setTimeout(() => {
+        shownSideRef.current = targetSide;
+        setShownSide(targetSide);
+        setPhase('entering');
+        timerDoneRef.current = setTimeout(() => {
+          setPhase('idle');
+        }, 240);
+      }, 160);
+    }, 0);
 
     return () => {
-      timersRef.current.forEach((fnOrId) => {
-        if (typeof fnOrId === 'function') fnOrId();
-        else clearTimeout(fnOrId);
-      });
-      timersRef.current = [];
+      clearTimeout(startTimer);
+      clearTimeout(timerOutRef.current);
+      clearTimeout(timerDoneRef.current);
     };
-  }, [isFlipped, shownSide]);
+  }, [isFlipped]);
 
   const levelMeta = activeCard?.level ? getLevelMeta(activeCard.level) : null;
   const packMeta = activeCard?.pack ? getPackMeta(activeCard.pack) : null;
@@ -79,7 +66,8 @@ export default function CardStage({
 
   const cardMotionClass = [
     'card-flip-stage',
-    flipPhase !== 'idle' ? `flip-${flipPhase}` : '',
+    phase === 'leaving' ? 'flip-leaving' : '',
+    phase === 'entering' ? 'flip-entering' : '',
     isSwapping ? 'swapping' : '',
   ]
     .filter(Boolean)
