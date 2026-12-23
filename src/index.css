@@ -205,8 +205,8 @@
 
 @keyframes toss {
   0% { transform: translateX(var(--mx, 0px)); }
-  45% { transform: translate(170px, -330px) rotate(-150deg) scale(1.15); }
-  100% { transform: translate(97px, -222px) rotate(-330deg) scale(0.55); }
+  45% { transform: translate(var(--tx1, 170px), var(--ty1, -330px)) rotate(-150deg) scale(1.15); }
+  100% { transform: translate(var(--tx2, 97px), var(--ty2, -222px)) rotate(-330deg) scale(0.55); }
 }
 
 @keyframes pop {
@@ -478,6 +478,762 @@ button:disabled {
   animation-duration: 2.2s;
 }
 
+/* ==========================================================================
+   Persistent Top Chrome (Settings button stays fixed across Lobby -> Board)
+   ========================================================================== */
+.paper-topbar-settings {
+  position: absolute;
+  right: max(16px, var(--safe-right));
+  top: max(18px, calc(var(--safe-top) + 10px));
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--near);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 80;
+  transition: background-color 1.3s;
+}
+
+.paper-play-topbar {
+  position: absolute;
+  left: max(16px, var(--safe-left));
+  right: calc(max(16px, var(--safe-right)) + 56px);
+  top: max(18px, calc(var(--safe-top) + 10px));
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  z-index: 75;
+  pointer-events: none;
+}
+
+.paper-play-topbar > * {
+  pointer-events: auto;
+}
+
+.paper-round-btn {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--near);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 1.3s;
+}
+
+.paper-level-pill {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 18px;
+  font-weight: 900;
+  padding: 8px 16px;
+  border-radius: 8px;
+  background: var(--near);
+  color: var(--cream);
+  white-space: nowrap;
+  transition: background-color 1.3s;
+}
+
+/* Toast Banner (flat paper pill, zero blur) */
+.paper-toast {
+  position: absolute;
+  left: 50%;
+  top: max(74px, calc(var(--safe-top) + 66px));
+  transform: translateX(-50%);
+  z-index: 95;
+  padding: 8px 16px;
+  border-radius: 10px;
+  background: var(--cream);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 900;
+  box-shadow: 0 4px 0 var(--paper-edge);
+  white-space: nowrap;
+  animation: pop 0.3s cubic-bezier(0.3, 0.8, 0.4, 1);
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   Stage 2: Lobby Screen (PLAN.md §4.1)
+   ========================================================================== */
+.paper-lobby {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  animation: fadeIn 0.25s ease-out;
+}
+
+.lobby-header {
+  position: absolute;
+  z-index: 4;
+  transition: transform 0.5s cubic-bezier(0.5, 0, 0.7, 0.4), opacity 0.4s;
+}
+
+.lobby-header.is-leaving-up {
+  transform: translateY(-300px);
+  opacity: 0;
+}
+
+.lobby-title {
+  margin: 0;
+  line-height: 1.02;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  color: var(--cream);
+}
+
+.lobby-subtitle {
+  margin: 0;
+  font-weight: 500;
+  color: var(--cream);
+}
+
+.lobby-seat-btn {
+  position: absolute;
+  z-index: 3;
+  text-align: center;
+  transition: filter 1s;
+}
+
+.lobby-seat-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  transform-origin: 50% 100%;
+  animation: sway 2.8s ease-in-out infinite;
+}
+
+.lobby-seat-tag {
+  position: relative;
+  display: inline-block;
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 700;
+  white-space: nowrap;
+  transition: opacity 0.3s;
+}
+
+.lobby-fire-wrap {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.lobby-add-btn {
+  position: absolute;
+  z-index: 5;
+  border-radius: 22px;
+  border: 2px dashed var(--gold-pale);
+  color: var(--cream);
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.5s cubic-bezier(0.5, 0, 0.7, 0.4), opacity 0.4s;
+}
+
+.lobby-add-btn.is-fading-out {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.lobby-sentence {
+  position: absolute;
+  z-index: 5;
+  margin: 0;
+  font-weight: 500;
+  color: var(--cream);
+  transition: transform 0.5s cubic-bezier(0.5, 0, 0.7, 0.4), opacity 0.4s;
+}
+
+.lobby-sentence.is-leaving-down {
+  transform: translateY(280px);
+  opacity: 0;
+}
+
+.lobby-inline-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 5px;
+  margin: 0 4px;
+  font-weight: 900;
+  color: var(--gold-soft);
+  border-bottom: 3px solid var(--gold-soft);
+  line-height: 1.2;
+  vertical-align: baseline;
+}
+
+.lobby-inline-btn.is-locked {
+  color: var(--gold-pale);
+  border-bottom-color: transparent;
+  opacity: 0.72;
+}
+
+/* Matchstick Striker Button (PLAN.md §4.1) */
+.match-striker-btn {
+  position: absolute;
+  z-index: 6;
+  border-radius: 14px;
+  background-color: var(--striker-bg);
+  background-image: radial-gradient(var(--striker-dot) 1.7px, transparent 2.1px);
+  background-size: 9px 9px;
+  box-shadow: 0 5px 0 var(--striker-edge);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  text-align: center;
+  transition: transform 0.5s cubic-bezier(0.5, 0, 0.7, 0.4), opacity 0.4s;
+}
+
+.match-striker-btn:not(:disabled):active {
+  transform: none;
+}
+
+.match-striker-btn.is-leaving-down {
+  transform: translateY(280px);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.match-striker-btn.is-disabled {
+  opacity: 0.52;
+}
+
+.match-streak {
+  position: absolute;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--gold);
+  pointer-events: none;
+}
+
+.match-label-wrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 10px;
+  pointer-events: none;
+}
+
+.match-label-pill {
+  display: inline-block;
+  padding: 3px 14px;
+  border-radius: 8px;
+  background: var(--striker-bg);
+  color: var(--cream);
+  font-weight: 900;
+}
+
+.match-stick-wrap {
+  position: absolute;
+  pointer-events: none;
+  z-index: 8;
+}
+
+.match-stick-wrap.is-tossing {
+  animation: toss 0.64s cubic-bezier(0.4, 0.2, 0.6, 1) forwards;
+}
+
+/* ==========================================================================
+   Unified Paper-Cut Sheets (Settings, Players, Packs, Custom, Reverse)
+   ========================================================================== */
+.paper-sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.paper-sheet-scrim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: #06141A;
+  opacity: 0.72;
+}
+
+.paper-sheet-scrim:active {
+  transform: none;
+}
+
+.paper-sheet {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-height: 88%;
+  padding: 22px 20px max(22px, calc(var(--safe-bottom) + 14px));
+  border-radius: 22px 22px 0 0;
+  background: var(--paper);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: sheet 0.35s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+.app-frame.is-landscape .paper-sheet {
+  max-width: 540px;
+  max-height: 92%;
+  padding: 16px 20px 16px;
+  gap: 10px;
+}
+
+.paper-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.paper-sheet-title {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 900;
+  color: var(--ink);
+  line-height: 1.15;
+}
+
+.paper-sheet-close {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--paper-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.paper-sheet-scroll {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-right: 2px;
+  min-height: 0;
+}
+
+.paper-sheet-primary {
+  width: 100%;
+  min-height: 56px;
+  border-radius: 14px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 21px;
+  font-weight: 900;
+  flex-shrink: 0;
+  box-shadow: 0 4px 0 #140C0B;
+}
+
+.paper-sheet-secondary {
+  width: 100%;
+  min-height: 48px;
+  border-radius: 12px;
+  background: var(--paper-muted);
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 900;
+  box-shadow: 0 4px 0 var(--paper-edge);
+  flex-shrink: 0;
+}
+
+.paper-sheet-footer-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+/* Settings Groups */
+.paper-setting-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.paper-setting-label {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--sub-ink);
+}
+
+.paper-opt-grid {
+  display: grid;
+  gap: 8px;
+}
+
+.paper-opt-grid.cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.paper-opt-grid.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.paper-opt-grid.cols-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.paper-opt-grid.cols-6 {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.paper-opt-btn {
+  min-height: 46px;
+  padding: 0 4px;
+  border-radius: 10px;
+  background: var(--paper-muted);
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.paper-opt-btn.is-active {
+  background: var(--paper-red);
+  color: #FFFFFF;
+}
+
+/* Tile Legend inside Settings Sheet (PLAN.md §4.5) */
+.paper-legend-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--paper-muted);
+}
+
+.app-frame.is-landscape .paper-legend-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.paper-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.paper-legend-dot {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.paper-legend-name {
+  font-weight: 900;
+  color: var(--ink);
+  min-width: 42px;
+  flex-shrink: 0;
+}
+
+.paper-legend-desc {
+  font-weight: 500;
+  color: var(--sub-ink-en);
+  line-height: 1.3;
+}
+
+.paper-offline-note {
+  margin: 0;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--sub-ink);
+}
+
+/* Players Sheet */
+.paper-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--paper-muted);
+  padding: 4px 6px;
+  border-radius: 12px;
+}
+
+.paper-stepper-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 22px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.paper-stepper-btn:disabled {
+  opacity: 0.35;
+}
+
+.paper-stepper-val {
+  min-width: 46px;
+  text-align: center;
+  font-size: 17px;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.paper-filter-note {
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--paper-muted);
+  color: var(--sub-ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.paper-mascot-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.paper-mascot-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--paper-muted);
+  min-width: 0;
+}
+
+.paper-mascot-avatar-btn {
+  width: 48px;
+  height: 52px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: var(--cream);
+}
+
+.paper-mascot-avatar-btn img {
+  width: 42px;
+  height: auto;
+  display: block;
+}
+
+.paper-name-input {
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 2px solid var(--paper-edge);
+  background: var(--cream);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* Topic Packs Sheet (Flat Paper Cards) */
+.paper-pack-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.paper-pack-btn {
+  min-height: 76px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--paper-muted);
+  color: var(--ink);
+  box-shadow: 0 5px 0 var(--paper-edge);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  text-align: left;
+}
+
+.paper-pack-btn.is-selected {
+  background: var(--paper-red);
+  color: #FFFFFF;
+  box-shadow: 0 5px 0 #9C3322;
+}
+
+.paper-pack-name {
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.paper-pack-meta {
+  font-size: 13px;
+  font-weight: 700;
+  opacity: 0.88;
+}
+
+/* Custom Card Modal (Unified Paper Style) */
+.paper-memory-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--paper-muted);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.paper-mini-btn {
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 13px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
+.paper-custom-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.paper-field-label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--sub-ink);
+}
+
+.paper-field-textarea,
+.paper-field-input,
+.paper-field-select {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 2px solid var(--paper-edge);
+  background: var(--cream);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.paper-field-textarea {
+  min-height: 76px;
+  resize: vertical;
+}
+
+.paper-field-row-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.paper-accent-btn {
+  width: 100%;
+  min-height: 52px;
+  border-radius: 12px;
+  background: var(--paper-red);
+  color: #FFFFFF;
+  font-size: 17px;
+  font-weight: 900;
+  box-shadow: 0 5px 0 #9C3322;
+}
+
+.paper-custom-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.paper-custom-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--paper-muted);
+}
+
+.paper-custom-item-text {
+  min-width: 0;
+}
+
+.paper-custom-item-zh {
+  font-size: 14px;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.paper-custom-item-en {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sub-ink-en);
+  margin-top: 2px;
+}
+
+.paper-delete-btn {
+  min-width: 48px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--paper-red);
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
+/* Reverse Picker Sheet */
+.paper-target-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.paper-target-btn {
+  min-height: 64px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--paper-muted);
+  color: var(--ink);
+  box-shadow: 0 5px 0 var(--paper-edge);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+  font-weight: 900;
+}
+
+.paper-target-btn img {
+  width: 42px;
+  height: auto;
+  display: block;
+}
+
 /* Reduced motion: disable animations & transitions cleanly without hiding UI */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -487,3 +1243,4 @@ button:disabled {
     transition: none !important;
   }
 }
+
