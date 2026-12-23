@@ -59,6 +59,7 @@ export default function CardStage({
   isBouncing = false,
   riseOrigin = { fx: 0, fy: 0 },
   levelLabel = '',
+  currentPlayerName = '',
   isLandscape = false,
   onCardBackClick,
 }) {
@@ -106,6 +107,11 @@ export default function CardStage({
           >
             <div className="paper-card-back-inner">
               <CampfireFlame scale={0.78} width={68} height={85} />
+              {currentPlayerName && (
+                <span className="paper-card-back-turn" id="landscape-current-player">
+                  {uiText(lang, `輪到 ${currentPlayerName}`, `${currentPlayerName}'s turn`)}
+                </span>
+              )}
               <span className="paper-card-back-title">
                 {uiText(lang, '擲骰抽卡', 'Roll to Draw')}
               </span>

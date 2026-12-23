@@ -377,7 +377,7 @@ export default function SetupScreen({
               }
             : {
                 left: metrics.x(195) - Math.max(108, metrics.sz(108)) / 2,
-                top: metrics.y(570),
+                top: metrics.y(564),
                 width: Math.max(108, metrics.sz(108)),
                 height: Math.max(44, metrics.sz(44)),
                 fontSize: `${Math.max(14, Math.round(16 * s))}px`,
@@ -402,11 +402,11 @@ export default function SetupScreen({
                 fontSize: `${Math.max(14, Math.round(17.5 * s))}px`,
               }
             : {
-                left: metrics.x(18),
-                width: metrics.sz(354),
-                top: Math.round(metrics.y(570) + Math.max(44, metrics.sz(44)) + Math.round(2 * s)),
+                left: 12,
+                right: 12,
+                top: Math.round(metrics.y(564) + Math.max(44, metrics.sz(44)) + Math.round(2 * s)),
                 alignItems: 'center',
-                fontSize: `${Math.max(16, Math.round(21 * s))}px`,
+                fontSize: `${Math.max(15.5, Math.round(21 * s))}px`,
               }
         }
       >
@@ -510,9 +510,9 @@ export default function SetupScreen({
               }
             : {
                 left: metrics.x(20),
-                bottom: `max(10px, calc(var(--safe-bottom) + ${Math.round(metrics.oy + 14 * s)}px))`,
+                bottom: `max(8px, calc(var(--safe-bottom) + ${Math.round(metrics.oy + 12 * s)}px))`,
                 width: strikerWidth,
-                height: Math.min(90, Math.max(66, Math.round(86 * s))),
+                height: Math.min(90, Math.max(62, Math.round(86 * s))),
               }
         }
       >

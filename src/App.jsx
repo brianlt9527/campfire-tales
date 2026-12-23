@@ -86,7 +86,12 @@ export default function App() {
   const [screen, setScreen] = useState('setup'); // 'setup' | 'play'
   const [gameMode, setGameMode] = useState('board'); // 'board' | 'cards'
   const [progressionMode, setProgressionMode] = useState('progressive'); // 'progressive' | 'free'
-  const [selectedPacks, setSelectedPacks] = useState(() => TOPIC_PACKS.map((p) => p.id));
+  const [selectedPacks, setSelectedPacks] = useState(() => [
+    'classic',
+    'friends',
+    'icebreaker',
+    'midnight',
+  ]);
   const [players, setPlayers] = useState(() => makeDefaultPlayers(4));
   const [customCards, setCustomCards] = useState(() => loadCustomCards());
   const [openSheet, setOpenSheet] = useState(null); // null | 'settings' | 'players' | 'packs' | 'custom' | 'reverse'
@@ -160,7 +165,7 @@ export default function App() {
   const showToast = useCallback((msg) => {
     setToast(msg);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToast(null), 2200);
+    toastTimerRef.current = setTimeout(() => setToast(null), 2800);
   }, []);
 
   useEffect(() => {
@@ -308,8 +313,12 @@ export default function App() {
   const handleSelectPlayerMascot = (playerId, nextMascotId) => {
     soundEngine.playHop();
     const nextMascot = getMascotById(nextMascotId);
-    setPlayers((prev) =>
-      prev.map((p) => {
+    setPlayers((prev) => {
+      const isAlreadyTaken = prev.some(
+        (p) => p.id !== playerId && p.mascotId === nextMascot.id
+      );
+      if (isAlreadyTaken) return prev;
+      return prev.map((p) => {
         if (p.id !== playerId) return p;
         const prevMascot = getMascotById(p.mascotId);
         const trimmed = p.name.trim();
@@ -326,8 +335,8 @@ export default function App() {
               : nextMascot.defaultPlayerZh
             : p.name,
         };
-      })
-    );
+      });
+    });
   };
 
   // === Custom Cards ===
@@ -508,9 +517,20 @@ export default function App() {
         setCardMotion('idle');
       }
 
+      const firstPlayerName = shuffledPlayers[0]?.name || 'P1';
+      const announceFirst = () =>
+        showToast(
+          uiText(
+            lang,
+            `隨機次序 · 由 ${firstPlayerName} 先開始`,
+            `Random order · ${firstPlayerName} goes first`
+          )
+        );
+
       if (skipIntro) {
         setEnteringPlay(false);
         setBusy(false);
+        announceFirst();
       } else {
         setEnteringPlay(true);
         setBusy(true);
@@ -518,10 +538,11 @@ export default function App() {
           setEnteringPlay(false);
           setCardMotion('idle');
           setBusy(false);
+          announceFirst();
         });
       }
     },
-    [players, gameMode, selectedPacks, levelFilter, customCards, metrics.scale, after]
+    [players, gameMode, selectedPacks, levelFilter, customCards, metrics.scale, after, lang, showToast]
   );
 
   // === Matchstick Strike Ignition Sequence (PLAN.md §5) ===
@@ -560,6 +581,14 @@ export default function App() {
     setEnteringPlay(false);
     setCardMotion('idle');
     setBusy(false);
+    const firstName = players[0]?.name || 'P1';
+    showToast(
+      uiText(
+        lang,
+        `隨機次序 · 由 ${firstName} 先開始`,
+        `Random order · ${firstName} goes first`
+      )
+    );
   };
 
   // === Return to Lobby (clean state reset) ===
@@ -766,6 +795,7 @@ export default function App() {
   const handleRollDice = () => {
     if (busy || isRolling || turnRolled || gameMode !== 'board') return;
     clearAllTimers();
+    setToast(null);
 
     const steps = 1 + Math.floor(Math.random() * 4);
     const pIndex = currentPlayerIndex;
@@ -1121,7 +1151,15 @@ export default function App() {
         )}
 
         {toast && (
-          <div className="paper-toast" role="status" aria-live="polite">
+          <div
+            className={`paper-toast ${
+              screen === 'play' && gameMode === 'board' && !isLandscape && !showBoardCardView
+                ? 'is-board-bottom'
+                : ''
+            }`}
+            role="status"
+            aria-live="polite"
+          >
             {toast}
           </div>
         )}
@@ -1313,6 +1351,7 @@ export default function App() {
               isBouncing={leaping}
               riseOrigin={riseOrigin}
               levelLabel={uiText(lang, levelMeta.shortZh, levelMeta.shortEn)}
+              currentPlayerName={currentPlayer?.name || ''}
               isLandscape
               onCardBackClick={handleRollDice}
             />

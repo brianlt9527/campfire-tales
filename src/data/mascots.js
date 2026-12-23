@@ -9,31 +9,23 @@ export const MASCOT_CATEGORIES = [
   },
   {
     "id": "pet",
-    "labelZh": "農場",
-    "labelEn": "Farm",
-    "fullZh": "寵物農場",
-    "fullEn": "Pets & Farm"
+    "labelZh": "寵物農場",
+    "labelEn": "Pets & Farm"
   },
   {
     "id": "forest",
     "labelZh": "森林",
-    "labelEn": "Forest",
-    "fullZh": "森林",
-    "fullEn": "Forest"
+    "labelEn": "Forest"
   },
   {
     "id": "wild",
     "labelZh": "野外",
-    "labelEn": "Wild",
-    "fullZh": "野外",
-    "fullEn": "Wild"
+    "labelEn": "Wild"
   },
   {
     "id": "water",
     "labelZh": "水邊",
-    "labelEn": "Water",
-    "fullZh": "水邊",
-    "fullEn": "Waterside"
+    "labelEn": "Waterside"
   }
 ];
 

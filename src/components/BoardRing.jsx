@@ -474,9 +474,9 @@ export default function BoardRing({
         <div
           className="board-portrait-dock"
           style={{
-            left: metrics.x(20),
-            width: metrics.sz(350),
-            bottom: `max(18px, calc(var(--safe-bottom) + ${Math.round(metrics.oy + 22 * s)}px))`,
+            left: 16,
+            right: 16,
+            bottom: `max(16px, calc(var(--safe-bottom) + ${Math.round(metrics.oy + 18 * s)}px))`,
             animation: entering ? 'inUp 0.45s 0.85s cubic-bezier(.2,.9,.3,1.2) both' : 'none',
           }}
         >

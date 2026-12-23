@@ -61,7 +61,7 @@ export default function PlayersSheet({
   };
 
   const handlePickMascot = (mascotId) => {
-    if (!pickingPlayer) return;
+    if (!pickingPlayer || usedByOtherIds.has(mascotId)) return;
     onSelectPlayerMascot(pickingPlayer.id, mascotId);
     setPickingPlayerId(null);
   };
@@ -112,8 +112,8 @@ export default function PlayersSheet({
               </button>
             </div>
 
-            {/* Category filter tabs: All (50) / Farm (13) / Forest (13) / Wild (13) / Water (11) */}
-            <div className="paper-opt-grid cols-5" role="tablist">
+            {/* Category filter tabs: All (50) + JSON's 4 habitats (寵物農場 / 森林 / 野外 / 水邊) */}
+            <div className="paper-cat-tabs" role="tablist">
               {MASCOT_CATEGORIES.map((cat) => (
                 <button
                   key={cat.id}
@@ -122,8 +122,8 @@ export default function PlayersSheet({
                   role="tab"
                   aria-selected={activeCategory === cat.id}
                   className={`paper-opt-btn paper-cat-tab ${
-                    activeCategory === cat.id ? 'is-active' : ''
-                  }`}
+                    cat.id === 'pet' ? 'is-wide' : ''
+                  } ${activeCategory === cat.id ? 'is-active' : ''}`}
                   onClick={() => setActiveCategory(cat.id)}
                 >
                   <span>{uiText(lang, cat.labelZh, cat.labelEn)}</span>
@@ -142,22 +142,25 @@ export default function PlayersSheet({
                       key={m.id}
                       id={`avatar-opt-${m.id}`}
                       type="button"
+                      disabled={isUsedByOther}
                       className={`paper-avatar-tile ${isCurrent ? 'is-selected' : ''} ${
                         isUsedByOther ? 'is-used' : ''
                       }`}
                       onClick={() => handlePickMascot(m.id)}
-                      aria-label={uiText(lang, m.nameZh, m.nameEn)}
+                      aria-label={
+                        isUsedByOther
+                          ? uiText(lang, `${m.nameZh}（已有人用）`, `${m.nameEn} (taken)`)
+                          : uiText(lang, m.nameZh, m.nameEn)
+                      }
                     >
                       <img src={m.image} alt="" loading="lazy" />
                       <span className="paper-avatar-tile-name">
                         {uiText(lang, m.defaultPlayerZh, m.defaultPlayerEn)}
                       </span>
                       {isUsedByOther && (
-                        <span
-                          className="paper-avatar-used-dot"
-                          title={uiText(lang, '已有玩家揀咗', 'Picked by another camper')}
-                          aria-hidden="true"
-                        />
+                        <span className="paper-avatar-used-tag">
+                          {uiText(lang, '已用', 'Used')}
+                        </span>
                       )}
                     </button>
                   );

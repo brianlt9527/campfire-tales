@@ -24,47 +24,35 @@ export function OthersDigRow({
   onDigByPlayer,
 }) {
   const others = players.filter((p) => p.id !== activeResponderId);
-  const isCrowded = others.length >= 4;
-  const isTwoRowPortrait = !isLandscape && others.length >= 8;
+  const isTwoRowPortrait = !isLandscape && others.length >= 7;
+  const isTwoRowLandscape = isLandscape && others.length >= 6;
+  const isTwoRow = isTwoRowPortrait || isTwoRowLandscape;
+  const isCrowded = !isTwoRowLandscape && others.length >= 4;
   const isChallenge = cardKind === 'challenge';
   const rowDisabledAll = !hasCard || isChallenge || hasDigDeeper;
 
-  // Sizing: 1-3 others sit beside label; 4-7 stack in 1 row; 8 others (9P) wrap cleanly 4+4 on portrait
+  // Sizing: every dig button stays >= 44x44px on 360x640 AND 667x375; wrap to 2 neat rows when crowded!
   const avatarW = isLandscape
-    ? others.length >= 8
-      ? 33
-      : others.length >= 6
-        ? 36
-        : others.length >= 4
-          ? 40
-          : 44
+    ? isTwoRowLandscape
+      ? 36
+      : others.length >= 4
+        ? 40
+        : 44
     : isTwoRowPortrait
-      ? 42
+      ? 40
       : isCrowded
-        ? others.length >= 7
-          ? 44
-          : 47
-        : 58;
+        ? 44
+        : 56;
 
-  const avatarGap = isLandscape
-    ? others.length >= 8
-      ? 2
-      : others.length >= 6
-        ? 3
-        : 6
-    : isTwoRowPortrait
-      ? 8
-      : isCrowded
-        ? others.length >= 7
-          ? 4
-          : 8
-        : 8;
+  const avatarGap = isLandscape ? (others.length >= 4 ? 4 : 6) : isCrowded ? 6 : 8;
 
   return (
     <div
       className={`others-dig-row ${isCrowded ? 'is-stacked' : 'is-inline'} ${
         isLandscape ? 'is-landscape' : ''
-      } ${rowDisabledAll ? 'is-row-muted' : ''}`}
+      } ${isTwoRowLandscape ? 'is-landscape-two-row' : ''} ${
+        rowDisabledAll ? 'is-row-muted' : ''
+      }`}
       role="group"
       aria-label={uiText(lang, '其他人追問', 'Others dig deeper')}
     >
@@ -76,8 +64,10 @@ export function OthersDigRow({
       </div>
 
       <div
-        className={`others-dig-list ${isTwoRowPortrait ? 'is-two-row' : ''}`}
-        style={isTwoRowPortrait ? undefined : { gap: `${avatarGap}px` }}
+        className={`others-dig-list ${isTwoRow ? 'is-two-row' : ''} ${
+          isTwoRowLandscape ? 'is-landscape-grid' : ''
+        }`}
+        style={isTwoRow ? undefined : { gap: `${avatarGap}px` }}
       >
         {others.map((p, idx) => {
           const mascot = getMascotById(p.mascotId);
@@ -96,12 +86,8 @@ export function OthersDigRow({
               onClick={() => onDigByPlayer(p.id)}
               aria-label={uiText(lang, `${p.name}追問`, `${p.name} dig deeper`)}
               style={{
-                minWidth: isLandscape
-                  ? others.length >= 8
-                    ? 36
-                    : Math.max(40, avatarW)
-                  : Math.max(44, avatarW),
-                minHeight: isLandscape ? 42 : isTwoRowPortrait ? 44 : Math.max(48, avatarW + 4),
+                minWidth: Math.max(44, avatarW),
+                minHeight: Math.max(44, isTwoRow ? 44 : avatarW + 4),
                 animation: entering
                   ? `pop 0.45s ${(0.18 + idx * 0.06).toFixed(2)}s cubic-bezier(.3,.8,.4,1) both`
                   : 'none',
