@@ -71,14 +71,15 @@ export function OthersDigRow({
           const mascot = getMascotById(p.mascotId);
           const count = p.hand?.dig ?? 0;
           const isOut = !unlimitedActions && count <= 0;
-          const disabled = busy || rowDisabledAll || isOut;
+          const isUnavailable = rowDisabledAll || isOut;
+          const disabled = busy || isUnavailable;
           const isHoppingAsker = hasDigDeeper && digAskerId === p.id;
 
           return (
             <button
               key={p.id}
               type="button"
-              className={`other-dig-btn ${disabled ? 'is-muted' : ''}`}
+              className={`other-dig-btn ${isUnavailable ? 'is-muted' : ''}`}
               disabled={disabled}
               onClick={() => onDigByPlayer(p.id)}
               aria-label={uiText(lang, `${p.name}追問`, `${p.name} dig deeper`)}
@@ -128,8 +129,10 @@ export function ResponderActionsRow({
 }) {
   const passCount = hand?.pass ?? 0;
   const revCount = hand?.reverse ?? 0;
-  const passDisabled = busy || !hasCard || (!unlimitedActions && passCount <= 0);
-  const revDisabled = busy || !hasCard || (!unlimitedActions && revCount <= 0);
+  const passUnavailable = !hasCard || (!unlimitedActions && passCount <= 0);
+  const revUnavailable = !hasCard || (!unlimitedActions && revCount <= 0);
+  const passDisabled = busy || passUnavailable;
+  const revDisabled = busy || revUnavailable;
 
   const passSub = unlimitedActions
     ? compact
@@ -156,7 +159,7 @@ export function ResponderActionsRow({
       <button
         id="action-pass-btn"
         type="button"
-        className="responder-action-btn is-burn"
+        className={`responder-action-btn is-burn ${passUnavailable ? 'is-unavailable' : ''}`}
         disabled={passDisabled}
         onClick={onBurn}
       >
@@ -167,7 +170,7 @@ export function ResponderActionsRow({
       <button
         id="action-reverse-btn"
         type="button"
-        className="responder-action-btn is-reverse"
+        className={`responder-action-btn is-reverse ${revUnavailable ? 'is-unavailable' : ''}`}
         disabled={revDisabled}
         onClick={onReverse}
       >

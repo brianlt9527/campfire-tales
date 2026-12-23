@@ -222,7 +222,11 @@ export default function SetupScreen({
   const dimFilter = lit ? 'brightness(1)' : 'brightness(0.62)';
 
   return (
-    <main className={`paper-lobby ${isLandscape ? 'is-landscape' : 'is-portrait'}`}>
+    <main
+      className={`paper-lobby ${isLandscape ? 'is-landscape' : 'is-portrait'} ${
+        leaving ? 'is-leaving' : ''
+      }`}
+    >
       {/* Title & Subtitle */}
       <div
         className={`lobby-header ${leaving ? 'is-leaving-up' : ''}`}
@@ -373,7 +377,7 @@ export default function SetupScreen({
               }
             : {
                 left: metrics.x(195) - Math.max(108, metrics.sz(108)) / 2,
-                top: metrics.y(574),
+                top: metrics.y(570),
                 width: Math.max(108, metrics.sz(108)),
                 height: Math.max(44, metrics.sz(44)),
                 fontSize: `${Math.max(14, Math.round(16 * s))}px`,
@@ -386,99 +390,103 @@ export default function SetupScreen({
       </button>
 
       {/* One-Line Interactive Setup Sentence (PLAN.md §4.1) */}
-      <p
+      <div
         className={`lobby-sentence ${leaving ? 'is-leaving-down' : ''}`}
         style={
           isLandscape
             ? {
                 left: metrics.x(28),
-                top: metrics.y(168),
+                top: metrics.y(152),
                 width: metrics.sz(390),
-                textAlign: 'left',
+                alignItems: 'flex-start',
                 fontSize: `${Math.max(14, Math.round(17.5 * s))}px`,
-                lineHeight: `${Math.max(36, Math.round(42 * s))}px`,
               }
             : {
                 left: metrics.x(18),
                 width: metrics.sz(354),
-                top: metrics.y(630),
-                textAlign: 'center',
+                top: Math.round(metrics.y(570) + Math.max(44, metrics.sz(44)) + Math.round(2 * s)),
+                alignItems: 'center',
                 fontSize: `${Math.max(16, Math.round(21 * s))}px`,
-                lineHeight: `${Math.max(38, Math.round(44 * s))}px`,
               }
         }
       >
         {lang === 'en' ? (
           <>
-            Play
-            <button
-              id="lobby-mode-btn"
-              type="button"
-              className="lobby-inline-btn"
-              onClick={onToggleMode}
-              disabled={isBusy}
-            >
-              {modeLabel}
-            </button>
-            , depth
-            <button
-              id="lobby-pace-btn"
-              type="button"
-              className={`lobby-inline-btn ${isPaceDisabled ? 'is-locked' : ''}`}
-              onClick={onTogglePace}
-              disabled={isBusy || isPaceDisabled}
-            >
-              {paceLabel}
-            </button>
-            <br />
-            drawing from
-            <button
-              id="lobby-pack-btn"
-              type="button"
-              className="lobby-inline-btn"
-              onClick={onOpenPacksSheet}
-              disabled={isBusy}
-            >
-              {packLabel}
-            </button>
+            <span className="lobby-sentence-line">
+              Play
+              <button
+                id="lobby-mode-btn"
+                type="button"
+                className="lobby-inline-btn"
+                onClick={onToggleMode}
+                disabled={isBusy}
+              >
+                {modeLabel}
+              </button>
+              , depth
+              <button
+                id="lobby-pace-btn"
+                type="button"
+                className={`lobby-inline-btn ${isPaceDisabled ? 'is-locked' : ''}`}
+                onClick={onTogglePace}
+                disabled={isBusy || isPaceDisabled}
+              >
+                {paceLabel}
+              </button>
+            </span>
+            <span className="lobby-sentence-line">
+              drawing from
+              <button
+                id="lobby-pack-btn"
+                type="button"
+                className="lobby-inline-btn"
+                onClick={onOpenPacksSheet}
+                disabled={isBusy}
+              >
+                {packLabel}
+              </button>
+            </span>
           </>
         ) : (
           <>
-            今晚玩
-            <button
-              id="lobby-mode-btn"
-              type="button"
-              className="lobby-inline-btn"
-              onClick={onToggleMode}
-              disabled={isBusy}
-            >
-              {modeLabel}
-            </button>
-            ，話題
-            <button
-              id="lobby-pace-btn"
-              type="button"
-              className={`lobby-inline-btn ${isPaceDisabled ? 'is-locked' : ''}`}
-              onClick={onTogglePace}
-              disabled={isBusy || isPaceDisabled}
-            >
-              {paceLabel}
-            </button>
-            <br />
-            卡由
-            <button
-              id="lobby-pack-btn"
-              type="button"
-              className="lobby-inline-btn"
-              onClick={onOpenPacksSheet}
-              disabled={isBusy}
-            >
-              {packLabel}
-            </button>
-            入面抽
+            <span className="lobby-sentence-line">
+              今晚玩
+              <button
+                id="lobby-mode-btn"
+                type="button"
+                className="lobby-inline-btn"
+                onClick={onToggleMode}
+                disabled={isBusy}
+              >
+                {modeLabel}
+              </button>
+              ，話題
+              <button
+                id="lobby-pace-btn"
+                type="button"
+                className={`lobby-inline-btn ${isPaceDisabled ? 'is-locked' : ''}`}
+                onClick={onTogglePace}
+                disabled={isBusy || isPaceDisabled}
+              >
+                {paceLabel}
+              </button>
+            </span>
+            <span className="lobby-sentence-line">
+              卡由
+              <button
+                id="lobby-pack-btn"
+                type="button"
+                className="lobby-inline-btn"
+                onClick={onOpenPacksSheet}
+                disabled={isBusy}
+              >
+                {packLabel}
+              </button>
+              入面抽
+            </span>
           </>
         )}
-      </p>
+      </div>
 
       {/* Matchstick Striker Button (PLAN.md §4.1) */}
       <button
@@ -496,15 +504,15 @@ export default function SetupScreen({
           isLandscape
             ? {
                 left: metrics.x(28),
-                bottom: Math.max(16, metrics.oy + metrics.sz(24)),
+                bottom: Math.max(14, metrics.oy + metrics.sz(24)),
                 width: strikerWidth,
                 height: Math.max(66, metrics.sz(80)),
               }
             : {
                 left: metrics.x(20),
-                bottom: `max(16px, calc(var(--safe-bottom) + ${Math.round(metrics.oy + 18 * s)}px))`,
+                bottom: `max(10px, calc(var(--safe-bottom) + ${Math.round(metrics.oy + 14 * s)}px))`,
                 width: strikerWidth,
-                height: Math.max(72, metrics.sz(90)),
+                height: Math.min(90, Math.max(66, Math.round(86 * s))),
               }
         }
       >

@@ -503,6 +503,7 @@ export default function App() {
   const handleStrikeStart = useCallback(() => {
     if (matchPhase !== 'idle' || lit || leavingLobby) return;
     clearAllTimers();
+    setOpenSheet(null);
     soundEngine.playMatchStrike();
 
     if (prefersReducedMotion()) {
@@ -524,6 +525,11 @@ export default function App() {
   }, [matchPhase, lit, leavingLobby, clearAllTimers, after, triggerPuff, enterPlaySession]);
 
   const handleSkipTransition = () => {
+    if (leavingLobby) {
+      clearAllTimers();
+      enterPlaySession(true);
+      return;
+    }
     if (!enteringPlay) return;
     clearAllTimers();
     setEnteringPlay(false);
@@ -564,24 +570,31 @@ export default function App() {
   const handleSelectMode = (nextMode) => {
     if (nextMode === gameMode) return;
     clearAllTimers();
+    setMatchPhase('idle');
+    setLeavingLobby(false);
+    setEnteringPlay(false);
+    setPuff(0);
+    if (screen === 'setup') {
+      setLit(false);
+    }
     setBusy(false);
     setIsRolling(false);
     setShowDie(false);
     setLandedTileIndex(-1);
     setHoppingPlayerId(null);
-    setEnteringPlay(false);
     setCardMotion('idle');
     setLeaping(false);
     setGameMode(nextMode);
     soundEngine.playCardFlip();
 
     if (nextMode === 'cards') {
+      const cardLevel =
+        progressionMode === 'progressive' ? warmthToLevel(warmthPoints) : levelFilter;
       if (progressionMode === 'progressive') {
-        setProgressionMode('free');
-        setLevelFilter(warmthToLevel(warmthPoints));
+        setLevelFilter(cardLevel);
       }
       if (screen === 'play' && !activeCard) {
-        const drawn = pullTopicCard(warmthToLevel(warmthPoints));
+        const drawn = pullTopicCard(cardLevel);
         if (drawn) {
           setCardMotion(prefersReducedMotion() ? 'idle' : 'deal');
           setMotionKey((k) => k + 1);
@@ -591,7 +604,7 @@ export default function App() {
         }
       }
     } else if (screen === 'play') {
-      // Returning to board keeps each player's remaining hand intact (PLAN.md §4.6)
+      // Returning to board keeps each player's remaining hand & original progressionMode intact
       setShowBoardCardView(false);
       setTurnRolled(Boolean(activeCard));
     }
@@ -599,15 +612,29 @@ export default function App() {
 
   const handleSelectDepth = (depthKey) => {
     soundEngine.playHop();
+    if (screen === 'setup') {
+      clearAllTimers();
+      setMatchPhase('idle');
+      setLit(false);
+      setPuff(0);
+      setLeavingLobby(false);
+      setEnteringPlay(false);
+      setBusy(false);
+    }
     if (depthKey === 'auto') {
       setProgressionMode('progressive');
       return;
     }
     const nextFilter = depthKey === 'mixed' ? 'mixed' : Number(depthKey);
-    setProgressionMode('free');
+    if (gameMode === 'board') {
+      setProgressionMode('free');
+    }
     setLevelFilter(nextFilter);
     if (screen === 'play' && gameMode === 'cards' && activeCard) {
       clearAllTimers();
+      setMatchPhase('idle');
+      setLeavingLobby(false);
+      setEnteringPlay(false);
       setBusy(false);
       pullTopicCard(nextFilter);
       if (!prefersReducedMotion()) {
@@ -987,8 +1014,11 @@ export default function App() {
     };
   }, [digDeeperPrompt, players]);
 
+  const isLobbyIgniting =
+    screen === 'setup' && (matchPhase !== 'idle' || lit || leavingLobby);
+
   const popAnim =
-    bounceCount > 0
+    leaping && bounceCount > 0
       ? `${bounceCount % 2 ? 'popA' : 'popB'} 0.8s ease-out`
       : 'none';
 
@@ -997,7 +1027,7 @@ export default function App() {
       <div
         ref={frameRef}
         className={frameClass}
-        onClick={enteringPlay ? handleSkipTransition : undefined}
+        onClick={enteringPlay || leavingLobby ? handleSkipTransition : undefined}
       >
         <AmbientSky isLandscape={isLandscape} showMoon={showMoon} />
 
@@ -1010,8 +1040,10 @@ export default function App() {
               ? 'is-landscape-board-corner'
               : ''
           }`}
+          disabled={isLobbyIgniting}
           onClick={(e) => {
             e.stopPropagation();
+            if (isLobbyIgniting) return;
             setOpenSheet('settings');
           }}
           aria-label={uiText(lang, '設定', 'Settings')}
@@ -1089,7 +1121,6 @@ export default function App() {
             onToggleMode={() => {
               const next = gameMode === 'board' ? 'cards' : 'board';
               setGameMode(next);
-              if (next === 'cards') setProgressionMode('free');
               soundEngine.playHop();
             }}
             onTogglePace={() => {
@@ -1160,6 +1191,7 @@ export default function App() {
               motion={cardMotion}
               motionKey={motionKey}
               bounceCount={bounceCount}
+              isBouncing={leaping}
               riseOrigin={riseOrigin}
               levelLabel={uiText(lang, levelMeta.shortZh, levelMeta.shortEn)}
               isLandscape={false}
@@ -1201,7 +1233,7 @@ export default function App() {
               <button
                 id="next-turn-btn"
                 type="button"
-                className="responder-done-btn"
+                className={`responder-done-btn ${!activeCard ? 'is-unavailable' : ''}`}
                 disabled={busy || !activeCard}
                 onClick={handleNextTurn}
               >
@@ -1253,6 +1285,7 @@ export default function App() {
               motion={cardMotion}
               motionKey={motionKey}
               bounceCount={bounceCount}
+              isBouncing={leaping}
               riseOrigin={riseOrigin}
               levelLabel={uiText(lang, levelMeta.shortZh, levelMeta.shortEn)}
               isLandscape
@@ -1306,7 +1339,9 @@ export default function App() {
                 <button
                   id="next-turn-btn"
                   type="button"
-                  className="responder-done-btn is-compact"
+                  className={`responder-done-btn is-compact ${
+                    !activeCard ? 'is-unavailable' : ''
+                  }`}
                   disabled={busy || !activeCard}
                   onClick={handleNextTurn}
                 >

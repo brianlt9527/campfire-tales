@@ -493,13 +493,17 @@ button:disabled {
   align-items: center;
   justify-content: center;
   z-index: 80;
-  transition: background-color 1.3s;
+  transition: background-color 1.3s, opacity 0.2s;
+}
+
+.paper-topbar-settings:disabled {
+  opacity: 0.45;
 }
 
 .paper-play-topbar {
   position: absolute;
   left: max(16px, var(--safe-left));
-  right: calc(max(16px, var(--safe-right)) + 56px);
+  right: max(16px, var(--safe-right));
   top: max(18px, calc(var(--safe-top) + 10px));
   height: 48px;
   display: flex;
@@ -565,6 +569,10 @@ button:disabled {
   inset: 0;
   z-index: 10;
   animation: fadeIn 0.25s ease-out;
+}
+
+.paper-lobby.is-leaving {
+  pointer-events: none;
 }
 
 .lobby-header {
@@ -646,9 +654,20 @@ button:disabled {
   position: absolute;
   z-index: 5;
   margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
   font-weight: 500;
   color: var(--cream);
   transition: transform 0.5s cubic-bezier(0.5, 0, 0.7, 0.4), opacity 0.4s;
+}
+
+.lobby-sentence-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  height: 44px;
+  white-space: nowrap;
 }
 
 .lobby-sentence.is-leaving-down {
@@ -657,24 +676,39 @@ button:disabled {
 }
 
 .lobby-inline-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 40px;
+  height: 44px;
+  min-height: 44px;
   padding: 0 5px;
-  margin: 0 4px;
+  margin: 0 3px;
   font-size: inherit;
   font-weight: 900;
   color: var(--gold-soft);
-  border-bottom: 3px solid var(--gold-soft);
-  line-height: 1.2;
-  vertical-align: baseline;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.lobby-inline-btn::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 5px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--gold-soft);
 }
 
 .lobby-inline-btn.is-locked {
   color: var(--gold-pale);
-  border-bottom-color: transparent;
   opacity: 0.72;
+}
+
+.lobby-inline-btn.is-locked::after {
+  background: transparent;
 }
 
 /* Matchstick Striker Button (PLAN.md §4.1) */
@@ -1397,10 +1431,6 @@ button:disabled {
   flex-shrink: 0;
 }
 
-.board-primary-btn:disabled {
-  opacity: 0.6;
-}
-
 /* ==========================================================================
    Stage 4: Question Card Stack, Others Dig Row & Responder Actions (§4.3)
    ========================================================================== */
@@ -1563,6 +1593,14 @@ button:disabled {
   overflow: hidden;
 }
 
+.paper-card-scroll-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .paper-card-scroll {
   flex: 1;
   min-height: 0;
@@ -1581,6 +1619,36 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.paper-card-scroll.is-scrollable .paper-card-body {
+  padding-bottom: 24px;
+}
+
+.paper-card-scroll-fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 30px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 2px;
+  background: linear-gradient(to bottom, rgba(255, 228, 174, 0), var(--paper) 72%);
+  pointer-events: none;
+}
+
+.paper-card-scroll-cue {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--paper-muted);
+  color: var(--sub-ink);
+  font-size: 11px;
+  line-height: 1.35;
+  font-weight: 900;
+  letter-spacing: 0.02em;
 }
 
 .paper-card-meta-top {
@@ -1705,7 +1773,7 @@ button:disabled {
   transition: opacity 0.2s;
 }
 
-.responder-action-btn:disabled {
+.responder-action-btn.is-unavailable {
   opacity: 0.45;
 }
 
@@ -1791,7 +1859,7 @@ button:disabled {
   text-overflow: ellipsis;
 }
 
-.responder-done-btn:disabled {
+.responder-done-btn.is-unavailable {
   opacity: 0.55;
 }
 
@@ -1882,7 +1950,7 @@ button:disabled {
 .paper-play-topbar.is-landscape {
   top: max(12px, var(--safe-top));
   left: max(14px, var(--safe-left));
-  right: calc(max(14px, var(--safe-right)) + 56px);
+  right: max(14px, var(--safe-right));
 }
 
 .paper-landscape-panel {
