@@ -1,6 +1,7 @@
 import React from 'react';
 import { uiText } from '../data/packs';
-import { TILE_STYLES, TileGlyph } from './TileGlyph';
+import { TILE_STYLES } from '../utils/tileStyles';
+import { TileGlyph } from './TileGlyph';
 
 const LEGEND_TYPES = ['topic', 'challenge', 'loot', 'stoke', 'star'];
 

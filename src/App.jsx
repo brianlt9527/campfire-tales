@@ -93,6 +93,8 @@ export default function App() {
   const [turnNumber, setTurnNumber] = useState(1);
 
   const [diceValue, setDiceValue] = useState(1);
+  const [showDie, setShowDie] = useState(false);
+  const [landedTileIndex, setLandedTileIndex] = useState(-1);
   const [isRolling, setIsRolling] = useState(false);
   const [hoppingPlayerId, setHoppingPlayerId] = useState(null);
   const [turnRolled, setTurnRolled] = useState(false);
@@ -401,6 +403,8 @@ export default function App() {
       setTurnRolled(false);
       setShowBoardCardView(false);
       setIsRolling(false);
+      setShowDie(false);
+      setLandedTileIndex(-1);
       setHoppingPlayerId(null);
       setDiceValue(1);
       setSessionDrawnIds([]);
@@ -495,6 +499,8 @@ export default function App() {
     setEnteringPlay(false);
     setBusy(false);
     setIsRolling(false);
+    setShowDie(false);
+    setLandedTileIndex(-1);
     setHoppingPlayerId(null);
     setTurnRolled(false);
     setShowBoardCardView(false);
@@ -514,6 +520,8 @@ export default function App() {
     clearAllTimers();
     setBusy(false);
     setIsRolling(false);
+    setShowDie(false);
+    setLandedTileIndex(-1);
     setHoppingPlayerId(null);
     setEnteringPlay(false);
     setGameMode(nextMode);
@@ -552,79 +560,129 @@ export default function App() {
     }
   };
 
-  // === Board & Card Interim Handlers (upgraded in Stage 3 & Stage 4) ===
+  const handleManualStoke = () => {
+    if (busy || !isProgressiveBoard) return;
+    const currLv = warmthToLevel(warmthPoints);
+    if (currLv >= 4) return;
+    const nextThreshold = currLv * 3;
+    setWarmthPoints(nextThreshold);
+    triggerPuff();
+    soundEngine.playStokeFire();
+  };
+
+  // === Board Mode: Throw Die (0.85s) -> Hop (0.3s/step) -> Land Pop (0.8s) -> Reveal Card ===
+  const resolveLandedTile = (pIndex, finalPos) => {
+    const tile = boardTiles[finalPos];
+    const landedPlayer = players[pIndex];
+    const currLv = isProgressiveBoard ? warmthToLevel(warmthPoints) : levelFilter;
+
+    if (tile.type === 'challenge') {
+      pullChallengeCard();
+    } else if (tile.type === 'loot') {
+      setPlayers((prev) =>
+        prev.map((p, idx) =>
+          idx === pIndex
+            ? {
+                ...p,
+                hand: {
+                  pass: p.hand.pass + 1,
+                  dig: p.hand.dig + 1,
+                  reverse: p.hand.reverse + 1,
+                },
+              }
+            : p
+        )
+      );
+      soundEngine.playReaction();
+      pullTopicCard(
+        currLv,
+        uiText(
+          lang,
+          `${landedPlayer.name} 攞到補給，三款卡各加 1 張`,
+          `${landedPlayer.name} got supplies (+1 to each action)`
+        )
+      );
+    } else if (tile.type === 'stoke') {
+      const nextWarmth = warmthPoints + 2;
+      setWarmthPoints(nextWarmth);
+      triggerPuff();
+      soundEngine.playStokeFire();
+      const boostedLv = isProgressiveBoard
+        ? warmthToLevel(nextWarmth)
+        : levelFilter === 'mixed'
+          ? 'mixed'
+          : Math.min(4, Number(levelFilter) + 1);
+      pullTopicCard(
+        boostedLv,
+        uiText(lang, '加柴升溫，營火更旺', 'Fire stoked (+2 warmth)')
+      );
+    } else if (tile.type === 'star') {
+      const deeper = currLv === 'mixed' ? 4 : Math.min(4, Number(currLv) + 1);
+      soundEngine.playDigDeeper();
+      pullTopicCard(
+        deeper,
+        uiText(lang, `星夜深潛 · 直入第 ${deeper} 層`, `Starlight · Dive to Lv.${deeper}`)
+      );
+    } else {
+      pullTopicCard(currLv);
+    }
+
+    setTurnRolled(true);
+    setShowBoardCardView(true);
+    setIsFlipped(true);
+    soundEngine.playCardFlip();
+  };
+
   const handleRollDice = () => {
-    if (busy || isRolling || turnRolled) return;
+    if (busy || isRolling || turnRolled || gameMode !== 'board') return;
     clearAllTimers();
-    setIsRolling(true);
-    setBusy(true);
-    soundEngine.playDiceRoll();
-    const steps = Math.floor(Math.random() * 4) + 1;
-    setDiceValue(steps);
+
+    const steps = 1 + Math.floor(Math.random() * 4);
     const pIndex = currentPlayerIndex;
     const pId = players[pIndex].id;
     const startPos = players[pIndex].position;
+    const finalPos = (startPos + steps) % boardTiles.length;
+
+    setDiceValue(steps);
+    soundEngine.playDiceRoll();
+
+    if (prefersReducedMotion()) {
+      setPlayers((prev) =>
+        prev.map((p, idx) => (idx === pIndex ? { ...p, position: finalPos } : p))
+      );
+      resolveLandedTile(pIndex, finalPos);
+      return;
+    }
+
+    setBusy(true);
+    setIsRolling(true);
+    setShowDie(true);
+    setLandedTileIndex(-1);
+
     for (let step = 1; step <= steps; step++) {
-      after(step * 260, () => {
+      after(900 + step * 300, () => {
         const nextPos = (startPos + step) % boardTiles.length;
         soundEngine.playHop();
         setHoppingPlayerId(pId);
         setPlayers((prev) =>
           prev.map((p, idx) => (idx === pIndex ? { ...p, position: nextPos } : p))
         );
-        if (step === steps) {
-          after(300, () => {
-            setHoppingPlayerId(null);
-            setIsRolling(false);
-            setBusy(false);
-            setTurnRolled(true);
-            const tile = boardTiles[nextPos];
-            const currLv = isProgressiveBoard ? warmthToLevel(warmthPoints) : levelFilter;
-            if (tile.type === 'challenge') pullChallengeCard();
-            else if (tile.type === 'loot') {
-              setPlayers((prev) =>
-                prev.map((p, idx) =>
-                  idx === pIndex
-                    ? {
-                        ...p,
-                        hand: {
-                          pass: p.hand.pass + 1,
-                          dig: p.hand.dig + 1,
-                          reverse: p.hand.reverse + 1,
-                        },
-                      }
-                    : p
-                )
-              );
-              pullTopicCard(
-                currLv,
-                uiText(
-                  lang,
-                  `${players[pIndex].name} 攞到補給，三款卡各加 1 張`,
-                  `${players[pIndex].name} got supplies (+1 each)`
-                )
-              );
-            } else if (tile.type === 'stoke') {
-              const nextWarmth = warmthPoints + 2;
-              setWarmthPoints(nextWarmth);
-              soundEngine.playStokeFire();
-              pullTopicCard(
-                isProgressiveBoard ? warmthToLevel(nextWarmth) : currLv,
-                uiText(lang, '加柴升溫', 'Fire Stoked')
-              );
-            } else if (tile.type === 'star') {
-              const deeper = currLv === 'mixed' ? 4 : Math.min(4, Number(currLv) + 1);
-              soundEngine.playDigDeeper();
-              pullTopicCard(deeper, uiText(lang, `星夜深潛 · Lv.${deeper}`, `Starlight · Lv.${deeper}`));
-            } else {
-              pullTopicCard(currLv);
-            }
-            setShowBoardCardView(true);
-            setIsFlipped(true);
-          });
-        }
       });
     }
+
+    // Pop landed tile name (~0.8s pause before card rises)
+    after(900 + steps * 300 + 260, () => {
+      setHoppingPlayerId(null);
+      setShowDie(false);
+      setLandedTileIndex(finalPos);
+    });
+
+    after(900 + steps * 300 + 1050, () => {
+      setLandedTileIndex(-1);
+      setIsRolling(false);
+      setBusy(false);
+      resolveLandedTile(pIndex, finalPos);
+    });
   };
 
   const handleNextTurn = () => {
@@ -746,6 +804,11 @@ export default function App() {
               id="back-nav-btn"
               type="button"
               className="paper-round-btn"
+              style={{
+                animation: enteringPlay
+                  ? 'inDn 0.45s 0.85s cubic-bezier(.2,.9,.3,1.2) both'
+                  : 'none',
+              }}
               onClick={() => {
                 if (gameMode === 'board' && showBoardCardView && !isLandscape) {
                   setShowBoardCardView(false);
@@ -762,7 +825,15 @@ export default function App() {
               <BackArrowIcon />
             </button>
 
-            <div className="paper-level-pill" id="active-level-pill">
+            <div
+              className="paper-level-pill"
+              id="active-level-pill"
+              style={{
+                animation: enteringPlay
+                  ? 'inDn 0.45s 0.85s cubic-bezier(.2,.9,.3,1.2) both'
+                  : 'none',
+              }}
+            >
               {uiText(lang, levelMeta.shortZh, levelMeta.shortEn)}
             </div>
           </div>
@@ -812,32 +883,31 @@ export default function App() {
           />
         )}
 
-        {/* === SCREEN 2: PLAY (Stage 3 rewrites BoardRing, Stage 4 rewrites CardStage & ActionBar) === */}
-        {screen === 'play' && gameMode === 'board' && !showBoardCardView && (
-          <main style={{ position: 'absolute', inset: 0, zIndex: 10 }}>
-            <BoardRing
-              tiles={boardTiles}
-              players={players}
-              currentPlayerIndex={currentPlayerIndex}
-              activeLevel={activeLevel}
-              hoppingPlayerId={hoppingPlayerId}
-              lang={lang}
-            />
-            <div style={{ position: 'absolute', left: 20, right: 20, bottom: 24, display: 'flex', justifyContent: 'center', zIndex: 20 }}>
-              <button
-                id="roll-dice-btn"
-                type="button"
-                className="paper-sheet-primary"
-                style={{ maxWidth: 220, background: '#FFB638', color: '#2A1B18' }}
-                onClick={turnRolled && activeCard ? () => setShowBoardCardView(true) : handleRollDice}
-                disabled={isRolling}
-              >
-                {turnRolled && activeCard
-                  ? uiText(lang, '睇返張卡', 'View Card')
-                  : uiText(lang, '擲骰', 'Roll')}
-              </button>
-            </div>
-          </main>
+        {/* === SCREEN 2: PAPER-CUT BOARD STAGE === */}
+        {screen === 'play' && gameMode === 'board' && (
+          <BoardRing
+            tiles={boardTiles}
+            players={players}
+            currentPlayerIndex={currentPlayerIndex}
+            activeLevel={activeLevel}
+            puff={puff}
+            isProgressive={isProgressiveBoard}
+            hoppingPlayerId={hoppingPlayerId}
+            landedTileIndex={landedTileIndex}
+            showDie={showDie}
+            dieValue={diceValue}
+            entering={enteringPlay}
+            busy={busy}
+            isLandscape={isLandscape}
+            metrics={metrics}
+            lang={lang}
+            turnRolled={turnRolled}
+            hasActiveCard={Boolean(activeCard)}
+            onManualStoke={handleManualStoke}
+            onRoll={handleRollDice}
+            onViewCard={() => setShowBoardCardView(true)}
+            dimmed={!isLandscape && showBoardCardView}
+          />
         )}
 
         {screen === 'play' && (gameMode === 'cards' || showBoardCardView) && (

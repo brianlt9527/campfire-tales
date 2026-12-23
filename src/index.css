@@ -1234,6 +1234,172 @@ button:disabled {
   display: block;
 }
 
+/* ==========================================================================
+   Stage 3: Paper-Cut Board Ring, Tent, Tiles, Pawns, Die & Dock (PLAN.md §4.2)
+   ========================================================================== */
+.paper-board-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  transition: opacity 0.4s;
+}
+
+.paper-board-layer.is-dimmed {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.board-ground-svg {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.board-fire-btn,
+.board-fire-static {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.board-fire-btn:disabled {
+  cursor: default;
+}
+
+.board-stoke-pill {
+  display: inline-block;
+  margin-top: 6px;
+  border-radius: 6px;
+  background: var(--wood);
+  color: var(--cream);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.board-stoke-pill.is-max {
+  opacity: 0.78;
+}
+
+.board-camp-tent {
+  position: absolute;
+  z-index: 8;
+  transform-origin: 50% 80%;
+  pointer-events: none;
+}
+
+.board-icon-tile {
+  position: absolute;
+  z-index: 10;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  outline-offset: 3px;
+  pointer-events: none;
+}
+
+.board-pawn-wrap {
+  position: absolute;
+  transform-origin: 0 0;
+  transition: left 0.26s ease-in-out, top 0.26s ease-in-out, width 0.26s;
+  pointer-events: none;
+}
+
+.board-pawn-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  transform-origin: 50% 100%;
+}
+
+.board-landed-pop {
+  position: absolute;
+  z-index: 65;
+  text-align: center;
+  pointer-events: none;
+}
+
+.board-landed-pill {
+  display: inline-block;
+  padding: 7px 16px;
+  border-radius: 10px;
+  background: var(--cream);
+  color: var(--ink);
+  font-weight: 900;
+  box-shadow: 0 4px 0 var(--paper-edge);
+  animation: pop 0.35s cubic-bezier(0.3, 0.8, 0.4, 1);
+  white-space: nowrap;
+}
+
+.board-die-cube {
+  position: absolute;
+  z-index: 60;
+  border-radius: 13px;
+  background: var(--cream);
+  color: var(--paper-red);
+  box-shadow: 0 5px 0 #D9A860;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  animation: throwA 0.85s cubic-bezier(0.3, 0.7, 0.4, 1);
+  pointer-events: none;
+}
+
+.board-portrait-dock {
+  position: absolute;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.board-dock-mascot {
+  display: block;
+  height: auto;
+  flex-shrink: 0;
+  transform-origin: 50% 100%;
+  animation: sway 2.4s ease-in-out infinite;
+}
+
+.board-dock-turn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.board-dock-kicker {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--cream);
+}
+
+.board-dock-name {
+  font-weight: 900;
+  color: var(--cream);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.board-primary-btn {
+  border-radius: 14px;
+  background: var(--gold);
+  color: var(--ink);
+  font-weight: 900;
+  box-shadow: 0 5px 0 var(--tile-stoke-edge);
+  flex-shrink: 0;
+}
+
+.board-primary-btn:disabled {
+  opacity: 0.6;
+}
+
 /* Reduced motion: disable animations & transitions cleanly without hiding UI */
 @media (prefers-reduced-motion: reduce) {
   *,
