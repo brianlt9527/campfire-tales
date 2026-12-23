@@ -828,6 +828,18 @@ button:disabled {
   gap: 10px;
 }
 
+.paper-sheet.is-players-sheet {
+  height: min(560px, 84%);
+}
+
+.app-frame.is-landscape .paper-sheet.is-players-sheet {
+  height: min(340px, 90%);
+}
+
+.paper-sheet.is-players-sheet .paper-sheet-scroll {
+  flex: 1;
+}
+
 .paper-sheet-head {
   display: flex;
   align-items: center;

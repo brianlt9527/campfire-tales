@@ -80,7 +80,7 @@ export default function PlayersSheet({
         onClick={onClose}
       />
 
-      <div className="paper-sheet">
+      <div className="paper-sheet is-players-sheet">
         {pickingPlayer ? (
           <>
             <div className="paper-sheet-head">
