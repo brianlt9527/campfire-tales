@@ -1495,6 +1495,16 @@ export default function App() {
                       levelFilter: 'all',
                       customCards: [],
                     }).length;
+                    const duoInPack =
+                      players.length > 2
+                        ? getEligibleCards({
+                            selectedPacks: [pack.id],
+                            playerCount: 2,
+                            levelFilter: 'all',
+                            customCards: [],
+                          }).length
+                        : eligibleInPack;
+                    const hasMoreForDuo = players.length > 2 && duoInPack > eligibleInPack;
 
                     return (
                       <button
@@ -1509,7 +1519,13 @@ export default function App() {
                         </span>
                         <span className="paper-pack-meta">
                           {isSelected ? uiText(lang, '已選 · ', 'Selected · ') : ''}
-                          {eligibleInPack} {uiText(lang, '張卡', 'cards')}
+                          {hasMoreForDuo
+                            ? uiText(
+                                lang,
+                                `${eligibleInPack} 張（2人 ${duoInPack} 張）`,
+                                `${eligibleInPack} (${duoInPack} for 2P)`
+                              )
+                            : `${eligibleInPack} ${uiText(lang, '張卡', 'cards')}`}
                         </span>
                       </button>
                     );

@@ -1,6 +1,6 @@
 /**
- * Campfire Tales — Curated Bilingual Card Library (400 Topic Cards across 5 Packs × 4 Levels)
- * Packs: classic (80), friends (80), couples (80), icebreaker (80), midnight (80)
+ * Campfire Tales — Curated Bilingual Card Library (480 Topic Cards across 5 Packs × 4 Levels)
+ * Packs: classic (80), friends (80), couples (160), icebreaker (80), midnight (80)
  * Levels: 1 (Icebreaker) -> 2 (Warm-Up) -> 3 (Fireside Hearts) -> 4 (Deepest Soul Talk)
  * Player Filtering:
  *   - minPlayers: 2 -> eligible for 2+ players
