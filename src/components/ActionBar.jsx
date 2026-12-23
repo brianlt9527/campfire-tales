@@ -1,120 +1,177 @@
 import React from 'react';
-import { ACTION_ART, REACTION_STICKERS, uiText } from '../data/packs';
+import { getMascotById } from '../data/mascots';
+import { uiText } from '../data/packs';
 
-export function FunctionActionsRow({
+/**
+ * Top Row above Question Card: "Others" Dig Deeper Row (PLAN.md §4.3 & §4.6)
+ * - Displays all players EXCEPT the active responder
+ * - Clicking a player's animal spends 1 of THEIR dig cards (max 1 dig per card)
+ * - In Pure Cards mode: unlimited (hides numeric badge), still max 1 dig per card
+ * - Disabled & dimmed on Challenge cards or once Dig Deeper has been used
+ */
+export function OthersDigRow({
   lang,
-  isFlipped,
+  players,
+  activeResponderId,
   cardKind,
+  hasCard,
+  hasDigDeeper,
+  digAskerId,
   unlimitedActions,
-  actionCounts,
-  onPass,
-  onDigDeeper,
-  onReverse,
-  compact = false,
+  busy,
+  entering = false,
+  isLandscape = false,
+  onDigByPlayer,
 }) {
-  const isTopic = cardKind === 'topic';
+  const others = players.filter((p) => p.id !== activeResponderId);
+  const isCrowded = others.length >= 4;
+  const isChallenge = cardKind === 'challenge';
+  const rowDisabledAll = !hasCard || isChallenge || hasDigDeeper;
+
+  // Sizing: 1-3 others sit beside label (58px portrait); 4-7 others sit below 1-line label (44-47px)
+  const avatarW = isLandscape
+    ? others.length >= 6
+      ? 38
+      : 44
+    : isCrowded
+      ? others.length >= 7
+        ? 44
+        : 47
+      : 58;
+
+  const avatarGap = isLandscape
+    ? others.length >= 6
+      ? 4
+      : 6
+    : isCrowded
+      ? others.length >= 7
+        ? 4
+        : 8
+      : 8;
 
   return (
     <div
-      className={`action-bar ${compact ? 'is-compact' : ''}`}
+      className={`others-dig-row ${isCrowded && !isLandscape ? 'is-stacked' : 'is-inline'} ${
+        isLandscape ? 'is-landscape' : ''
+      } ${rowDisabledAll ? 'is-row-muted' : ''}`}
       role="group"
-      aria-label="Function cards"
+      aria-label={uiText(lang, '其他人追問', 'Others dig deeper')}
     >
-      <button
-        id="action-pass-btn"
-        type="button"
-        className="action-card-btn"
-        disabled={!isFlipped || (!unlimitedActions && actionCounts.pass <= 0)}
-        onClick={onPass}
-      >
-        <span className="action-art-wrap">
-          <img src={ACTION_ART.pass} alt="Pass" className="action-art-img" />
-          <span className="action-count-pill">
-            {unlimitedActions ? '∞' : actionCounts.pass}
-          </span>
-        </span>
-        <span className="action-label">{uiText(lang, '換題', 'Pass')}</span>
-      </button>
+      <div className="others-dig-prompt">
+        <span>{uiText(lang, '其他人想追問？', 'Dig deeper?')}</span>
+        <b className="others-dig-cta">
+          {uiText(lang, '撳自己公仔', 'Tap your camper')}
+        </b>
+      </div>
 
-      <button
-        id="action-dig-btn"
-        type="button"
-        className="action-card-btn"
-        disabled={
-          !isFlipped ||
-          !isTopic ||
-          (!unlimitedActions && actionCounts.dig <= 0)
-        }
-        onClick={onDigDeeper}
-      >
-        <span className="action-art-wrap">
-          <img src={ACTION_ART.dig} alt="Dig Deeper" className="action-art-img" />
-          <span className="action-count-pill">
-            {unlimitedActions ? '∞' : actionCounts.dig}
-          </span>
-        </span>
-        <span className="action-label">{uiText(lang, '追問', 'Dig')}</span>
-      </button>
+      <div className="others-dig-list" style={{ gap: `${avatarGap}px` }}>
+        {others.map((p, idx) => {
+          const mascot = getMascotById(p.mascotId);
+          const count = p.hand?.dig ?? 0;
+          const isOut = !unlimitedActions && count <= 0;
+          const disabled = busy || rowDisabledAll || isOut;
+          const isHoppingAsker = hasDigDeeper && digAskerId === p.id;
 
-      <button
-        id="action-reverse-btn"
-        type="button"
-        className="action-card-btn"
-        disabled={!isFlipped || (!unlimitedActions && actionCounts.reverse <= 0)}
-        onClick={onReverse}
-      >
-        <span className="action-art-wrap">
-          <img src={ACTION_ART.reverse} alt="Reverse" className="action-art-img" />
-          <span className="action-count-pill">
-            {unlimitedActions ? '∞' : actionCounts.reverse}
-          </span>
-        </span>
-        <span className="action-label">{uiText(lang, '反彈', 'Flip')}</span>
-      </button>
-    </div>
-  );
-}
-
-export function ReactionStickerDock({ lang, onReaction, vertical = false }) {
-  return (
-    <div
-      className={`reaction-bar ${vertical ? 'is-vertical' : ''}`}
-      role="group"
-      aria-label="Reaction stickers"
-    >
-      {REACTION_STICKERS.map((sticker) => (
-        <button
-          key={sticker.id}
-          id={`reaction-${sticker.id}`}
-          type="button"
-          className="reaction-btn"
-          onClick={() => onReaction(sticker)}
-          title={uiText(lang, sticker.zh, sticker.en)}
-        >
-          <img
-            src={sticker.art}
-            alt={sticker.en}
-            className="reaction-sticker-img"
-          />
-          {!vertical && (
-            <span className="reaction-text">
-              {uiText(lang, sticker.zh, sticker.en)}
-            </span>
-          )}
-        </button>
-      ))}
+          return (
+            <button
+              key={p.id}
+              type="button"
+              className={`other-dig-btn ${disabled ? 'is-muted' : ''}`}
+              disabled={disabled}
+              onClick={() => onDigByPlayer(p.id)}
+              aria-label={uiText(lang, `${p.name}追問`, `${p.name} dig deeper`)}
+              style={{
+                minWidth: isLandscape ? Math.max(40, avatarW) : Math.max(44, avatarW),
+                minHeight: isLandscape ? 44 : Math.max(48, avatarW + 4),
+                animation: entering
+                  ? `pop 0.45s ${(0.18 + idx * 0.06).toFixed(2)}s cubic-bezier(.3,.8,.4,1) both`
+                  : 'none',
+              }}
+            >
+              <img
+                src={mascot.image}
+                alt=""
+                className="other-dig-img"
+                style={{
+                  width: `${avatarW}px`,
+                  animation: isHoppingAsker ? 'hopA 0.5s ease-out' : 'none',
+                }}
+              />
+              {!unlimitedActions && (
+                <span className="other-dig-badge" aria-hidden="true">
+                  {count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
 
 /**
- * Combined Portrait Controls Stack (Function Medallions + Animal Reaction Stickers)
+ * Responder's Two Action Cards: "燒咗佢" (Red #F0633F) & "反彈" (Green #6FBF95)
+ * (PLAN.md §4.3 & §4.6 — uses active responder's own hand)
  */
-export default function ActionBar(props) {
+export function ResponderActionsRow({
+  lang,
+  hand,
+  hasCard,
+  unlimitedActions,
+  busy,
+  compact = false,
+  onBurn,
+  onReverse,
+}) {
+  const passCount = hand?.pass ?? 0;
+  const revCount = hand?.reverse ?? 0;
+  const passDisabled = busy || !hasCard || (!unlimitedActions && passCount <= 0);
+  const revDisabled = busy || !hasCard || (!unlimitedActions && revCount <= 0);
+
+  const passSub = unlimitedActions
+    ? compact
+      ? uiText(lang, '任用', 'Free')
+      : uiText(lang, '換第二題 · 任用', 'Swap · Unlimited')
+    : compact
+      ? uiText(lang, `剩 ${passCount} 張`, `${passCount} left`)
+      : uiText(lang, `換第二題，剩 ${passCount} 張`, `Swap · ${passCount} left`);
+
+  const revSub = unlimitedActions
+    ? compact
+      ? uiText(lang, '任用', 'Free')
+      : uiText(lang, '俾人答 · 任用', 'Bounce · Unlimited')
+    : compact
+      ? uiText(lang, `剩 ${revCount} 張`, `${revCount} left`)
+      : uiText(lang, `俾人答，剩 ${revCount} 張`, `Bounce · ${revCount} left`);
+
   return (
-    <div className="controls-stack">
-      <FunctionActionsRow {...props} />
-      <ReactionStickerDock lang={props.lang} onReaction={props.onReaction} />
+    <div
+      className={`responder-actions-row ${compact ? 'is-compact' : ''}`}
+      role="group"
+      aria-label={uiText(lang, '答題功能卡', 'Responder action cards')}
+    >
+      <button
+        id="action-pass-btn"
+        type="button"
+        className="responder-action-btn is-burn"
+        disabled={passDisabled}
+        onClick={onBurn}
+      >
+        <span className="responder-action-title">{uiText(lang, '燒咗佢', 'Burn It')}</span>
+        <span className="responder-action-sub">{passSub}</span>
+      </button>
+
+      <button
+        id="action-reverse-btn"
+        type="button"
+        className="responder-action-btn is-reverse"
+        disabled={revDisabled}
+        onClick={onReverse}
+      >
+        <span className="responder-action-title">{uiText(lang, '反彈', 'Bounce')}</span>
+        <span className="responder-action-sub">{revSub}</span>
+      </button>
     </div>
   );
 }

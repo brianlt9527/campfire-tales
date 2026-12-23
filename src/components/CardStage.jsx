@@ -1,233 +1,220 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { getMascotById } from '../data/mascots';
-import { ACTION_ART, getLevelMeta, getPackMeta, uiText } from '../data/packs';
-import { TileIcon } from './CampIcons';
+import React from 'react';
+import { uiText } from '../data/packs';
+import CampfireFlame from './CampfireFlame';
 
 /**
- * 100% iOS Safari-Proof Two-Phase 3D Flip Card:
- * - Renders ONLY the active face in the DOM (impossible for card back to bleed mirrored!)
- * - Uses declarative CSS @keyframes for Phase 2 (cardFlipIn) so the card ALWAYS settles
- *   at flat rotateY(0deg) and can NEVER get stuck edge-on!
- * - Zero synchronous setState in useEffect (0 oxlint warnings).
+ * Compute crisp adaptive question font size so even the longest 58-char Chinese
+ * + 150-char English card + unfolded Dig Deeper fits cleanly on 375x667 (PLAN.md §4.3).
+ */
+function getAdaptiveQuestionSize({ textLen, hasDig, isLandscape, isEnglishOnly }) {
+  if (isEnglishOnly) {
+    if (isLandscape) {
+      if (hasDig) return textLen > 105 ? 16 : 18;
+      return textLen > 110 ? 19 : textLen > 75 ? 21 : 24;
+    }
+    if (hasDig) return textLen > 110 ? 18 : textLen > 75 ? 20 : 23;
+    return textLen > 120 ? 21 : textLen > 85 ? 24 : 27;
+  }
+
+  // Chinese primary font size (min 22px in portrait per PLAN.md §4.3)
+  if (isLandscape) {
+    if (hasDig) {
+      if (textLen > 44) return 18;
+      if (textLen > 30) return 20;
+      return 22;
+    }
+    if (textLen > 48) return 20;
+    if (textLen > 34) return 22;
+    return 25;
+  }
+
+  if (hasDig) {
+    if (textLen > 42) return 22;
+    if (textLen > 28) return 24;
+    return 27;
+  }
+  if (textLen > 48) return 22;
+  if (textLen > 36) return 25;
+  if (textLen > 24) return 28;
+  return 33;
+}
+
+/**
+ * Paper-Cut Stacked Question Card (PLAN.md §4.3, §5 & prototype.html)
+ * - Strictly upright text only (NO inverted text anywhere!)
+ * - 3 flat paper stack layers (#D9432B -2.2deg, #F59A2E +1.6deg, #FFE4AE front)
+ * - Motions: 'rise' | 'deal' | 'burn' | 'fly' | 'idle' (zero rotateY 3D flips!)
+ * - Alternating bncA / bncB bounce animation on reverse
+ * - Unfolding dark-teal Dig Deeper panel (#17404F)
  */
 export default function CardStage({
   lang,
   activeCard,
   cardKind,
-  isFlipped,
-  isSwapping,
-  onFlip,
-  digDeeperPrompt,
-  reversedToPlayer,
-  turnNumber,
   specialNote,
-  canDrawDirectly,
+  digDeeperPrompt,
+  motion = 'idle', // 'rise' | 'deal' | 'burn' | 'fly' | 'idle'
+  motionKey = 0,
+  bounceCount = 0,
+  riseOrigin = { fx: 0, fy: 0 },
+  levelLabel = '',
+  isLandscape = false,
+  onCardBackClick,
 }) {
-  const [shownSide, setShownSide] = useState(isFlipped ? 'front' : 'back');
-  const [phase, setPhase] = useState('idle'); // 'idle' | 'leaving' | 'entering'
-  const shownSideRef = useRef(shownSide);
-  const timerOutRef = useRef(null);
-  const timerDoneRef = useRef(null);
+  // Paper-cut Card Back (Landscape Board mode before rolling dice — PLAN.md §4.4)
+  if (!activeCard) {
+    return (
+      <div className="paper-card-slot">
+        <div className="paper-card-stack">
+          <div aria-hidden="true" className="paper-card-layer is-red" />
+          <div aria-hidden="true" className="paper-card-layer is-orange" />
+          <button
+            type="button"
+            className="paper-card-back"
+            onClick={onCardBackClick}
+            aria-label={uiText(lang, '擲骰抽卡', 'Roll to draw a card')}
+          >
+            <div className="paper-card-back-inner">
+              <CampfireFlame scale={0.78} width={68} height={85} />
+              <span className="paper-card-back-title">
+                {uiText(lang, '擲骰抽卡', 'Roll to Draw')}
+              </span>
+            </div>
+          </button>
+        </div>
+      </div>
+    );
+  }
 
-  useEffect(() => {
-    const targetSide = isFlipped ? 'front' : 'back';
-    if (targetSide === shownSideRef.current) return;
+  const cardAnim =
+    motion === 'rise'
+      ? 'rise 0.75s cubic-bezier(.3,.8,.4,1)'
+      : motion === 'deal'
+        ? 'deal 0.6s cubic-bezier(.2,.8,.4,1)'
+        : motion === 'fly'
+          ? 'fly 0.58s ease-in forwards'
+          : 'none';
 
-    clearTimeout(timerOutRef.current);
-    clearTimeout(timerDoneRef.current);
+  const burnAnim = motion === 'burn' ? 'burn 0.85s ease-in forwards' : 'none';
+  const emberAnim = motion === 'burn' ? 'burn 0.85s 0.1s ease-in both' : 'none';
 
-    // Kick off Phase 1 asynchronously so React never warns about cascading sync setState
-    const startTimer = setTimeout(() => {
-      setPhase('leaving');
-      timerOutRef.current = setTimeout(() => {
-        shownSideRef.current = targetSide;
-        setShownSide(targetSide);
-        setPhase('entering');
-        timerDoneRef.current = setTimeout(() => {
-          setPhase('idle');
-        }, 240);
-      }, 160);
-    }, 0);
-
-    return () => {
-      clearTimeout(startTimer);
-      clearTimeout(timerOutRef.current);
-      clearTimeout(timerDoneRef.current);
-    };
-  }, [isFlipped]);
-
-  const levelMeta = activeCard?.level ? getLevelMeta(activeCard.level) : null;
-  const packMeta = activeCard?.pack ? getPackMeta(activeCard.pack) : null;
-  const reversedMascot = reversedToPlayer
-    ? getMascotById(reversedToPlayer.mascotId)
-    : null;
+  const bncAnim =
+    bounceCount > 0
+      ? `${bounceCount % 2 ? 'bncA' : 'bncB'} 0.8s cubic-bezier(.3,.7,.4,1)`
+      : 'none';
 
   const isChallenge = cardKind === 'challenge';
+  const hasDig = Boolean(digDeeperPrompt);
+  const isEnglishOnly = lang === 'en';
+  const showEnglishSub = lang === 'both' && Boolean(activeCard.en);
 
-  const cardMotionClass = [
-    'card-flip-stage',
-    phase === 'leaving' ? 'flip-leaving' : '',
-    phase === 'entering' ? 'flip-entering' : '',
-    isSwapping ? 'swapping' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
+  const primaryText = isEnglishOnly ? activeCard.en || activeCard.zh : activeCard.zh;
+  const qSize = getAdaptiveQuestionSize({
+    textLen: primaryText.length,
+    hasDig,
+    isLandscape,
+    isEnglishOnly,
+  });
+
+  const enSubSize = isLandscape
+    ? hasDig || (activeCard.en?.length || 0) > 110
+      ? 12.5
+      : 13.5
+    : hasDig || (activeCard.en?.length || 0) > 110
+      ? 13.5
+      : 15.5;
+
+  // Fine text header caption (no row of pills, no #id, no pack name, no "2人專屬" per PLAN.md §4.3)
+  const challengeTag = isChallenge
+    ? uiText(lang, activeCard.tagZh || '小挑戰', activeCard.tagEn || 'Challenge')
+    : null;
+  const customTag = activeCard.isCustom ? uiText(lang, '自訂話題', 'Custom') : null;
+  const topMeta = challengeTag || specialNote || customTag || (isLandscape ? levelLabel : null);
+  const bottomNote =
+    challengeTag && specialNote
+      ? specialNote
+      : isChallenge && (activeCard.tipZh || activeCard.tipEn)
+        ? uiText(lang, activeCard.tipZh, activeCard.tipEn)
+        : !challengeTag && specialNote && customTag
+          ? customTag
+          : null;
 
   return (
-    <section className="card-stage-wrapper" aria-live="polite">
-      <div className={cardMotionClass}>
-        {shownSide === 'back' ? (
-          <div
-            id="card-back-trigger"
-            role="button"
-            tabIndex={0}
-            className="card-surface card-back"
-            onClick={onFlip}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onFlip();
-              }
-            }}
-            aria-label={uiText(lang, '翻開卡牌', 'Flip card')}
-          >
-            <img
-              src="/art/card_back_art.webp"
-              alt="Campfire Tales card back"
-              className="card-back-img"
+    <div className="paper-card-slot">
+      <div
+        key={`m-${motionKey}`}
+        className="paper-card-stack"
+        style={{
+          '--fx': `${riseOrigin.fx}px`,
+          '--fy': `${riseOrigin.fy}px`,
+          animation: cardAnim,
+        }}
+      >
+        <div
+          key={`b-${bounceCount}`}
+          className="paper-card-bounce-wrap"
+          style={{ animation: bncAnim }}
+        >
+          <div aria-hidden="true" className="paper-card-layer is-red" />
+          <div aria-hidden="true" className="paper-card-layer is-orange" />
+          {motion === 'burn' && (
+            <div
+              aria-hidden="true"
+              className="paper-card-layer is-ember"
+              style={{ animation: emberAnim }}
             />
-            <div className="card-back-scrim" />
-            <span className="card-back-cta">
-              {canDrawDirectly
-                ? uiText(lang, '輕按翻開', 'Tap to Flip')
-                : uiText(lang, '先擲骰', 'Roll First')}
-            </span>
-          </div>
-        ) : (
+          )}
+
           <article
-            id="active-card-front"
-            className={`card-surface card-front ${isChallenge ? 'is-challenge' : ''}`}
+            className={`paper-card-face ${isLandscape ? 'is-landscape' : ''}`}
+            style={{ animation: burnAnim }}
+            aria-live="polite"
           >
-            <div className="card-front-top">
-              {isChallenge ? (
-                <span className="card-chip challenge-chip">
-                  <TileIcon type="challenge" size={15} />
-                  <span>
-                    {activeCard
-                      ? uiText(lang, activeCard.tagZh || '小挑戰', activeCard.tagEn || 'Challenge')
-                      : uiText(lang, '小挑戰', 'Challenge')}
-                  </span>
-                </span>
-              ) : (
-                <span className={`card-chip ${activeCard?.level === 4 ? 'lv-4' : ''}`}>
-                  {levelMeta && (
-                    <img
-                      src={levelMeta.badge}
-                      alt={`Lv.${levelMeta.level}`}
-                      className="chip-art-icon"
-                    />
-                  )}
-                  <span>
-                    {levelMeta
-                      ? `Lv.${levelMeta.level} ${uiText(lang, levelMeta.shortZh, levelMeta.shortEn)}`
-                      : 'Lv.1'}
-                  </span>
-                </span>
-              )}
+            <div className="paper-card-scroll">
+              <div className="paper-card-body">
+                {topMeta && <p className="paper-card-meta-top">{topMeta}</p>}
 
-              <span className="card-chip">
-                {isChallenge ? (
-                  <span>
-                    {activeCard?.maxPlayers === 2
-                      ? uiText(lang, '2人限定', '2P Duo')
-                      : activeCard?.minPlayers >= 3
-                        ? uiText(lang, '3人+', '3+ Crew')
-                        : uiText(lang, '全員', 'All')}
-                  </span>
-                ) : activeCard?.isCustom ? (
-                  <span>{uiText(lang, '自訂卡', 'Custom')}</span>
-                ) : packMeta ? (
-                  <>
-                    <img src={packMeta.art} alt={packMeta.nameEn} className="chip-art-icon" />
-                    <span>{uiText(lang, packMeta.nameZh, packMeta.nameEn)}</span>
-                  </>
-                ) : (
-                  <span>{uiText(lang, '深夜營火', 'Campfire')}</span>
+                <h2
+                  id="card-question-text"
+                  className="paper-card-question"
+                  style={{ fontSize: `${qSize}px` }}
+                >
+                  {primaryText}
+                </h2>
+
+                {showEnglishSub && (
+                  <p className="paper-card-en" style={{ fontSize: `${enSubSize}px` }}>
+                    {activeCard.en}
+                  </p>
                 )}
-              </span>
+
+                {bottomNote && <p className="paper-card-meta-bottom">{bottomNote}</p>}
+              </div>
             </div>
 
-            <div className="card-scroll-body">
-              {specialNote && <div className="card-event-pill">{specialNote}</div>}
-
-              {reversedToPlayer && (
-                <div className="reverse-banner" id="reverse-active-banner">
-                  <img src={reversedMascot.image} alt={reversedToPlayer.name} />
-                  <span>
-                    {uiText(
-                      lang,
-                      `反彈俾 ${reversedToPlayer.name}`,
-                      `Reversed to ${reversedToPlayer.name}`
-                    )}
-                  </span>
-                </div>
-              )}
-
-              {activeCard && (
-                <div className="card-question-wrap">
-                  {(lang === 'zh' || lang === 'both') && (
-                    <p className="card-question-zh" id="card-text-zh">
-                      {activeCard.zh}
-                    </p>
+            {digDeeperPrompt && (
+              <div
+                key={`dig-${digDeeperPrompt.zh}`}
+                className="paper-dig-fold"
+              >
+                <span className="paper-dig-asker">
+                  {uiText(
+                    lang,
+                    `${digDeeperPrompt.askerName}追問`,
+                    `${digDeeperPrompt.askerName} asks`
                   )}
-                  {(lang === 'en' || lang === 'both') && (
-                    <p
-                      className={`card-question-en ${
-                        lang === 'en' ? 'primary-lang' : ''
-                      }`}
-                      id="card-text-en"
-                    >
-                      {activeCard.en}
-                    </p>
-                  )}
-
-                  {isChallenge && (activeCard.tipZh || activeCard.tipEn) && (
-                    <div className="card-tip-box">
-                      {lang === 'en' ? activeCard.tipEn : activeCard.tipZh}
-                    </div>
-                  )}
-
-                  {digDeeperPrompt && (
-                    <div className="dig-deeper-box" id="dig-deeper-reveal">
-                      <div className="dig-deeper-title">
-                        <img src={ACTION_ART.dig} alt="" className="chip-art-icon" />
-                        <span>{uiText(lang, '追問', 'Dig Deeper')}</span>
-                      </div>
-                      {(lang === 'zh' || lang === 'both') && (
-                        <p className="dig-deeper-text-zh">{digDeeperPrompt.zh}</p>
-                      )}
-                      {(lang === 'en' || lang === 'both') && (
-                        <p className="dig-deeper-text-en">{digDeeperPrompt.en}</p>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div className="card-footer-meta">
-              <span>
-                {activeCard?.maxPlayers === 2
-                  ? uiText(lang, '2人專屬', '2P Exclusive')
-                  : activeCard?.minPlayers >= 3
-                    ? uiText(lang, '多人互動', '3+ Group')
-                    : ''}
-              </span>
-              <span className="card-num">#{turnNumber}</span>
-            </div>
+                </span>
+                <p className="paper-dig-text">
+                  {lang === 'en' ? digDeeperPrompt.en : digDeeperPrompt.zh}
+                </p>
+                {lang === 'both' && digDeeperPrompt.en && (
+                  <p className="paper-dig-en">{digDeeperPrompt.en}</p>
+                )}
+              </div>
+            )}
           </article>
-        )}
+        </div>
       </div>
-    </section>
+    </div>
   );
 }
