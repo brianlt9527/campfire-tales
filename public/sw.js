@@ -1,9 +1,59 @@
-const CACHE_NAME = 'campfire-tales-v1';
+const CACHE_NAME = 'campfire-tales-v2';
 
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
+  '/art/animal_fox.svg',
+  '/art/animal_shiba.svg',
+  '/art/animal_capybara.svg',
+  '/art/animal_owl.svg',
+  '/art/animal_bear.svg',
+  '/art/animal_bunny.svg',
+  '/art/animal_cat.svg',
+  '/art/animal_frog.svg',
+  '/art/animal_poodle.svg',
+  '/art/animal_hamster.svg',
+  '/art/animal_mouse.svg',
+  '/art/animal_pig.svg',
+  '/art/animal_cow.svg',
+  '/art/animal_sheep.svg',
+  '/art/animal_goat.svg',
+  '/art/animal_horse.svg',
+  '/art/animal_rooster.svg',
+  '/art/animal_alpaca.svg',
+  '/art/animal_deer.svg',
+  '/art/animal_raccoon.svg',
+  '/art/animal_redpanda.svg',
+  '/art/animal_wolf.svg',
+  '/art/animal_squirrel.svg',
+  '/art/animal_hedgehog.svg',
+  '/art/animal_beaver.svg',
+  '/art/animal_bat.svg',
+  '/art/animal_panda.svg',
+  '/art/animal_bee.svg',
+  '/art/animal_koala.svg',
+  '/art/animal_tiger.svg',
+  '/art/animal_lion.svg',
+  '/art/animal_elephant.svg',
+  '/art/animal_monkey.svg',
+  '/art/animal_zebra.svg',
+  '/art/animal_giraffe.svg',
+  '/art/animal_sloth.svg',
+  '/art/animal_hippo.svg',
+  '/art/animal_rhino.svg',
+  '/art/animal_parrot.svg',
+  '/art/animal_dinosaur.svg',
+  '/art/animal_otter.svg',
+  '/art/animal_walrus.svg',
+  '/art/animal_seal.svg',
+  '/art/animal_penguin.svg',
+  '/art/animal_duck.svg',
+  '/art/animal_flamingo.svg',
+  '/art/animal_turtle.svg',
+  '/art/animal_crocodile.svg',
+  '/art/animal_octopus.svg',
+  '/art/animal_axolotl.svg',
 ];
 
 self.addEventListener('install', (event) => {
@@ -39,15 +89,27 @@ self.addEventListener('fetch', (event) => {
           caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
           return response;
         })
-        .catch(() => caches.match('/index.html'))
+        .catch(() => caches.match('/index.html', { ignoreVary: true }))
     );
     return;
   }
 
   // Static hashed assets, artwork, icons & fonts: cache-first with background refresh
   event.respondWith(
-    caches.match(request).then((cached) => {
-      const fetchPromise = fetch(request)
+    caches.match(request, { ignoreVary: true }).then((cached) => {
+      if (cached) {
+        fetch(request)
+          .then((networkResponse) => {
+            if (networkResponse && networkResponse.status === 200) {
+              const copy = networkResponse.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+            }
+          })
+          .catch(() => {});
+        return cached;
+      }
+
+      return fetch(request)
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const copy = networkResponse.clone();
@@ -55,9 +117,11 @@ self.addEventListener('fetch', (event) => {
           }
           return networkResponse;
         })
-        .catch(() => cached);
-
-      return cached || fetchPromise;
+        .catch(() =>
+          request.destination === 'style'
+            ? new Response('', { status: 200, headers: { 'Content-Type': 'text/css' } })
+            : new Response('', { status: 503, statusText: 'Offline' })
+        );
     })
   );
 });

@@ -1,23 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ArrowLeft,
-  ArrowRight,
-  Compass,
-  Layers,
-  SlidersHorizontal,
-  Volume2,
-  VolumeX,
-  WifiOff,
-  CheckCircle2,
-  X,
-  Sparkles,
-  RotateCw,
-  Plus,
-  Minus,
-  Check,
-  ShieldCheck,
-} from 'lucide-react';
-import { MASCOTS, getMascotById } from './data/mascots';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MASCOTS, MAX_PLAYERS, MIN_PLAYERS, getMascotById } from './data/mascots';
 import { TOPIC_PACKS, getLevelMeta, uiText } from './data/packs';
 import {
   clearSeenHistory,
@@ -30,20 +12,35 @@ import {
   saveCustomCards,
 } from './engine/deckEngine';
 import { soundEngine } from './engine/soundEngine';
+import {
+  getLandscapeBoardPoint,
+  getPortraitBoardPoint,
+  getStageMetrics,
+} from './utils/layoutMath';
 import AmbientSky from './components/AmbientSky';
 import SetupScreen from './components/SetupScreen';
-import LevelBar from './components/LevelBar';
+import SettingsSheet from './components/SettingsSheet';
+import PlayersSheet from './components/PlayersSheet';
 import BoardRing from './components/BoardRing';
 import CardStage from './components/CardStage';
-import ActionBar, {
-  FunctionActionsRow,
-  ReactionStickerDock,
-} from './components/ActionBar';
-import ReactionOverlay from './components/ReactionOverlay';
+import { OthersDigRow, ResponderActionsRow } from './components/ActionBar';
 import CustomCardModal from './components/CustomCardModal';
-import { WoodenDiceIcon } from './components/CampIcons';
+import { BackArrowIcon, CloseIcon, SettingsIcon } from './components/TileGlyph';
 
-function makeDefaultPlayers(count = 2) {
+function makeHand() {
+  return { pass: 1, dig: 2, reverse: 1 };
+}
+
+function shufflePlayers(list) {
+  const arr = [...list];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function makeDefaultPlayers(count = 4) {
   return Array.from({ length: count }, (_, idx) => {
     const mascot = MASCOTS[idx % MASCOTS.length];
     return {
@@ -51,6 +48,7 @@ function makeDefaultPlayers(count = 2) {
       name: mascot.defaultPlayerZh,
       mascotId: mascot.id,
       position: 0,
+      hand: makeHand(),
     };
   });
 }
@@ -62,6 +60,11 @@ function warmthToLevel(warmth) {
   return 1;
 }
 
+function prefersReducedMotion() {
+  if (typeof window === 'undefined' || !window.matchMedia) return false;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 export default function App() {
   const [lang, setLang] = useState('both'); // 'zh' | 'both' | 'en'
   const [soundOn, setSoundOn] = useState(true);
@@ -70,72 +73,100 @@ export default function App() {
   );
   const [swReady, setSwReady] = useState(false);
 
-  // Dual-Orientation Detection + 1-Tap Manual Landscape Toggle (for Portrait-locked phones!)
+  // Viewport & Live Frame Size (for exact elastic coordinate continuity)
   const [viewport, setViewport] = useState(() => ({
     w: typeof window !== 'undefined' ? window.innerWidth : 390,
-    h: typeof window !== 'undefined' ? window.innerHeight : 780,
+    h: typeof window !== 'undefined' ? window.innerHeight : 844,
   }));
   const [forceLandscape, setForceLandscape] = useState(false);
+  const frameRef = useRef(null);
+  const [frameSize, setFrameSize] = useState({ w: 390, h: 844 });
 
-  // Lobby Setup State
-  const [screen, setScreen] = useState('setup');
+  // Lobby & Sheets State
+  const [screen, setScreen] = useState('setup'); // 'setup' | 'play'
   const [gameMode, setGameMode] = useState('board'); // 'board' | 'cards'
-  const [progressionMode, setProgressionMode] = useState('progressive');
-  const [selectedPacks, setSelectedPacks] = useState(['classic', 'friends']);
-  const [players, setPlayers] = useState(() => makeDefaultPlayers(2));
+  const [progressionMode, setProgressionMode] = useState('progressive'); // 'progressive' | 'free'
+  const [selectedPacks, setSelectedPacks] = useState(() => [
+    'classic',
+    'friends',
+    'icebreaker',
+    'midnight',
+  ]);
+  const [players, setPlayers] = useState(() => makeDefaultPlayers(4));
   const [customCards, setCustomCards] = useState(() => loadCustomCards());
-  const [showCustomModal, setShowCustomModal] = useState(false);
-  const [openLobbySheet, setOpenLobbySheet] = useState(null); // null | 'players' | 'packs'
+  const [openSheet, setOpenSheet] = useState(null); // null | 'settings' | 'players' | 'packs' | 'custom' | 'reverse'
+
+  // Ignition & Transition Animation State
+  const [matchPhase, setMatchPhase] = useState('idle'); // 'idle' | 'burn' | 'toss' | 'gone'
+  const [lit, setLit] = useState(false);
+  const [puff, setPuff] = useState(0);
+  const [leavingLobby, setLeavingLobby] = useState(false);
+  const [enteringPlay, setEnteringPlay] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   // Active Game State
   const [boardTiles, setBoardTiles] = useState(() => generateProceduralBoard());
   const [currentPlayerIndex, setCurrentPlayerIndex] = useState(0);
   const [warmthPoints, setWarmthPoints] = useState(0);
-  const [levelFilter, setLevelFilter] = useState(1);
-  const [turnNumber, setTurnNumber] = useState(1);
+  const [levelFilter, setLevelFilter] = useState(1); // 1 | 2 | 3 | 4 | 'mixed'
 
   const [diceValue, setDiceValue] = useState(1);
+  const [showDie, setShowDie] = useState(false);
+  const [landedTileIndex, setLandedTileIndex] = useState(-1);
   const [isRolling, setIsRolling] = useState(false);
   const [hoppingPlayerId, setHoppingPlayerId] = useState(null);
   const [turnRolled, setTurnRolled] = useState(false);
   const [showBoardCardView, setShowBoardCardView] = useState(false);
 
+  // Card & Card-Animation State
   const [activeCard, setActiveCard] = useState(null);
-  const [cardKind, setCardKind] = useState('topic');
-  const [isFlipped, setIsFlipped] = useState(false);
-  const [isSwapping, setIsSwapping] = useState(false);
+  const [cardKind, setCardKind] = useState('topic'); // 'topic' | 'challenge'
+  const [cardMotion, setCardMotion] = useState('idle'); // 'rise' | 'deal' | 'burn' | 'fly' | 'idle'
+  const [motionKey, setMotionKey] = useState(0);
+  const [riseOrigin, setRiseOrigin] = useState({ fx: 0, fy: 0 });
   const [specialNote, setSpecialNote] = useState(null);
-  const [digDeeperPrompt, setDigDeeperPrompt] = useState(null);
-  const [reversedToPlayer, setReversedToPlayer] = useState(null);
-  const [showReversePicker, setShowReversePicker] = useState(false);
+  const [digDeeperPrompt, setDigDeeperPrompt] = useState(null); // { zh, en, askerId, askerName }
+
+  // Reverse / Bounce Animation State
+  const [reversedToPlayerId, setReversedToPlayerId] = useState(null);
+  const [previousResponderId, setPreviousResponderId] = useState(null);
+  const [bounceCount, setBounceCount] = useState(0);
+  const [leaping, setLeaping] = useState(false);
 
   const [sessionDrawnIds, setSessionDrawnIds] = useState([]);
   const [sessionChallengeIds, setSessionChallengeIds] = useState([]);
   const [lastPack, setLastPack] = useState(null);
 
-  const [actionCounts, setActionCounts] = useState({
-    pass: 3,
-    dig: 3,
-    reverse: 3,
-  });
-
-  const [stokedPulse, setStokedPulse] = useState(0);
-  const [reactionBursts, setReactionBursts] = useState([]);
   const [toast, setToast] = useState(null);
-  const toastTimerRef = useRef(null);
-  const rollTimersRef = useRef([]);
-  const spinIntervalRef = useRef(null);
 
-  const cancelPendingRoll = () => {
-    if (spinIntervalRef.current) {
-      clearInterval(spinIntervalRef.current);
-      spinIntervalRef.current = null;
-    }
-    rollTimersRef.current.forEach(clearTimeout);
-    rollTimersRef.current = [];
-    setIsRolling(false);
-    setHoppingPlayerId(null);
-  };
+  // Single timer manager ref (PLAN.md §5: clear all timers on home/mode/unmount)
+  const timersRef = useRef([]);
+  const toastTimerRef = useRef(null);
+
+  const after = useCallback((ms, fn) => {
+    const id = setTimeout(() => {
+      timersRef.current = timersRef.current.filter((t) => t !== id);
+      fn();
+    }, ms);
+    timersRef.current.push(id);
+    return id;
+  }, []);
+
+  const clearAllTimers = useCallback(() => {
+    timersRef.current.forEach(clearTimeout);
+    timersRef.current = [];
+  }, []);
+
+  const triggerPuff = useCallback(() => {
+    setPuff(0.28);
+    after(420, () => setPuff(0));
+  }, [after]);
+
+  const showToast = useCallback((msg) => {
+    setToast(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 2800);
+  }, []);
 
   useEffect(() => {
     soundEngine.setEnabled(soundOn);
@@ -164,36 +195,81 @@ export default function App() {
       window.removeEventListener('offline', goOffline);
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('orientationchange', handleResize);
-      if (spinIntervalRef.current) clearInterval(spinIntervalRef.current);
-      rollTimersRef.current.forEach(clearTimeout);
+      clearAllTimers();
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
-  }, []);
+  }, [clearAllTimers]);
 
-  // Automatically enter Landscape Tabletop Mode when rotated horizontally (phone landscape / iPad / desktop)
-  // OR when user manually taps the 1-tap Rotate button on a Portrait-locked phone!
+  // Escape closes any open sheet (PLAN.md §7)
+  useEffect(() => {
+    if (!openSheet) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setOpenSheet(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openSheet]);
+
   const isPhysicalLandscape = viewport.w > viewport.h && viewport.w >= 560;
   const isLandscape = isPhysicalLandscape || forceLandscape;
   const isCssRotated = !isPhysicalLandscape && forceLandscape;
 
-  const showToast = (msg) => {
-    setToast(msg);
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToast(null), 2000);
-  };
+  // Observe logical (pre-transform) box dimensions of .app-frame
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!el) return;
+    const measure = () => {
+      const w = el.clientWidth || (isCssRotated ? window.innerHeight : window.innerWidth);
+      const h = el.clientHeight || (isCssRotated ? window.innerWidth : window.innerHeight);
+      setFrameSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    return undefined;
+  }, [isLandscape, isCssRotated, viewport]);
+
+  const metrics = useMemo(
+    () => getStageMetrics(frameSize.w, frameSize.h, isLandscape),
+    [frameSize.w, frameSize.h, isLandscape]
+  );
 
   const isProgressiveBoard = gameMode === 'board' && progressionMode === 'progressive';
+
   const activeLevel = useMemo(() => {
-    if (screen === 'setup') return 4;
-    if (isFlipped && activeCard?.level) return activeCard.level;
+    if (screen === 'play' && activeCard?.level && (showBoardCardView || gameMode === 'cards' || isLandscape)) {
+      return activeCard.level;
+    }
     if (isProgressiveBoard) return warmthToLevel(warmthPoints);
     if (levelFilter === 'mixed') return 2;
     return Number(levelFilter) || 1;
-  }, [screen, isFlipped, activeCard, isProgressiveBoard, warmthPoints, levelFilter]);
+  }, [
+    screen,
+    activeCard,
+    showBoardCardView,
+    gameMode,
+    isLandscape,
+    isProgressiveBoard,
+    warmthPoints,
+    levelFilter,
+  ]);
 
+  const themeLevel = screen === 'setup' && !lit ? 0 : activeLevel;
   const currentPlayer = players[currentPlayerIndex] || players[0];
-  const currentMascot = getMascotById(currentPlayer?.mascotId);
+  const activeResponder =
+    (reversedToPlayerId && players.find((p) => p.id === reversedToPlayerId)) || currentPlayer;
+  const activeResponderId = activeResponder?.id;
+  const previousResponder =
+    (previousResponderId && players.find((p) => p.id === previousResponderId)) || currentPlayer;
+  const unlimitedActions = gameMode === 'cards';
+  const responderHand = activeResponder?.hand || makeHand();
 
-  // === Setup Handlers ===
+  // === Setup & Player Handlers ===
   const handleTogglePack = (packId) => {
     setSelectedPacks((prev) => {
       if (prev.includes(packId)) {
@@ -208,18 +284,22 @@ export default function App() {
   };
 
   const handleChangePlayerCount = (nextCount) => {
-    const clamped = Math.min(8, Math.max(2, nextCount));
+    const clamped = Math.min(MAX_PLAYERS, Math.max(MIN_PLAYERS, nextCount));
     setPlayers((prev) => {
       if (clamped === prev.length) return prev;
       if (clamped < prev.length) return prev.slice(0, clamped);
+      const usedMascots = new Set(prev.map((p) => p.mascotId));
       const added = [];
       for (let i = prev.length; i < clamped; i++) {
-        const mascot = MASCOTS[i % MASCOTS.length];
+        const freeMascot =
+          MASCOTS.find((m) => !usedMascots.has(m.id)) || MASCOTS[i % MASCOTS.length];
+        usedMascots.add(freeMascot.id);
         added.push({
           id: `p-${Date.now()}-${i}`,
-          name: mascot.defaultPlayerZh,
-          mascotId: mascot.id,
+          name: lang === 'en' ? freeMascot.defaultPlayerEn : freeMascot.defaultPlayerZh,
+          mascotId: freeMascot.id,
           position: 0,
+          hand: makeHand(),
         });
       }
       return [...prev, ...added];
@@ -227,24 +307,39 @@ export default function App() {
   };
 
   const handleUpdatePlayerName = (playerId, name) => {
-    setPlayers((prev) =>
-      prev.map((p) => (p.id === playerId ? { ...p, name } : p))
-    );
+    setPlayers((prev) => prev.map((p) => (p.id === playerId ? { ...p, name } : p)));
   };
 
-  const handleCyclePlayerMascot = (playerId) => {
+  const handleSelectPlayerMascot = (playerId, nextMascotId) => {
     soundEngine.playHop();
-    setPlayers((prev) =>
-      prev.map((p) => {
+    const nextMascot = getMascotById(nextMascotId);
+    setPlayers((prev) => {
+      const isAlreadyTaken = prev.some(
+        (p) => p.id !== playerId && p.mascotId === nextMascot.id
+      );
+      if (isAlreadyTaken) return prev;
+      return prev.map((p) => {
         if (p.id !== playerId) return p;
-        const currIdx = MASCOTS.findIndex((m) => m.id === p.mascotId);
-        const nextMascot = MASCOTS[(currIdx + 1) % MASCOTS.length];
-        return { ...p, mascotId: nextMascot.id };
-      })
-    );
+        const prevMascot = getMascotById(p.mascotId);
+        const trimmed = p.name.trim();
+        const isDefaultName =
+          !trimmed ||
+          trimmed === prevMascot.defaultPlayerZh ||
+          trimmed === prevMascot.defaultPlayerEn;
+        return {
+          ...p,
+          mascotId: nextMascot.id,
+          name: isDefaultName
+            ? lang === 'en'
+              ? nextMascot.defaultPlayerEn
+              : nextMascot.defaultPlayerZh
+            : p.name,
+        };
+      });
+    });
   };
 
-  // === Custom Cards (Offline localStorage) ===
+  // === Custom Cards ===
   const handleAddCustomCard = (payload) => {
     const newCard = {
       id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -289,169 +384,373 @@ export default function App() {
   };
 
   // === Smart Card Drawing ===
-  const pullTopicCard = (overrideLevel = null, note = null) => {
-    const targetLevel =
-      overrideLevel ?? (isProgressiveBoard ? warmthToLevel(warmthPoints) : levelFilter);
+  const pullTopicCard = useCallback(
+    (overrideLevel = null, note = null, preserveResponder = false) => {
+      const targetLevel =
+        overrideLevel ?? (isProgressiveBoard ? warmthToLevel(warmthPoints) : levelFilter);
 
-    const card = drawSmartCard({
+      const card = drawSmartCard({
+        selectedPacks,
+        playerCount: players.length,
+        levelFilter: targetLevel,
+        sessionDrawnIds,
+        lastPack,
+        customCards,
+      });
+
+      if (!card) {
+        showToast(uiText(lang, '轉另一個深淺或主題包試下', 'Try another depth or pack'));
+        return null;
+      }
+
+      setCardKind('topic');
+      setActiveCard(card);
+      setSpecialNote(note);
+      setDigDeeperPrompt(null);
+      if (!preserveResponder) {
+        setReversedToPlayerId(null);
+        setPreviousResponderId(null);
+        setBounceCount(0);
+        setLeaping(false);
+      }
+      setSessionDrawnIds((prev) => [...prev, card.id]);
+      setLastPack(card.pack);
+      return card;
+    },
+    [
+      isProgressiveBoard,
+      warmthPoints,
+      levelFilter,
       selectedPacks,
-      playerCount: players.length,
-      levelFilter: targetLevel,
+      players.length,
       sessionDrawnIds,
       lastPack,
       customCards,
-    });
+      lang,
+      showToast,
+    ]
+  );
 
-    if (!card) {
-      showToast(uiText(lang, '轉另一個 Level 或主題包試下', 'Try another level or pack'));
-      return null;
-    }
+  const pullChallengeCard = useCallback(
+    (preserveResponder = false) => {
+      const ch = drawSmartChallenge({
+        playerCount: players.length,
+        sessionChallengeIds,
+      });
+      if (!ch) return pullTopicCard(null, null, preserveResponder);
 
-    setCardKind('topic');
-    setActiveCard(card);
-    setSpecialNote(note);
-    setDigDeeperPrompt(null);
-    setReversedToPlayer(null);
-    setSessionDrawnIds((prev) => [...prev, card.id]);
-    setLastPack(card.pack);
-    return card;
-  };
-
-  const pullChallengeCard = () => {
-    const ch = drawSmartChallenge({
-      playerCount: players.length,
-      sessionChallengeIds,
-    });
-    if (!ch) return pullTopicCard();
-
-    setCardKind('challenge');
-    setActiveCard(ch);
-    setSpecialNote(null);
-    setDigDeeperPrompt(null);
-    setReversedToPlayer(null);
-    setSessionChallengeIds((prev) => [...prev, ch.id]);
-    return ch;
-  };
-
-  // === Launch Session ===
-  const handleStartGame = () => {
-    const sanitizedPlayers = players.map((p, idx) => ({
-      ...p,
-      name: p.name.trim() || `P${idx + 1}`,
-      position: 0,
-    }));
-    setPlayers(sanitizedPlayers);
-    setBoardTiles(generateProceduralBoard());
-    setCurrentPlayerIndex(0);
-    setWarmthPoints(0);
-    setTurnNumber(1);
-    setTurnRolled(false);
-    setShowBoardCardView(false);
-    setIsRolling(false);
-    setDiceValue(1);
-    setSessionDrawnIds([]);
-    setSessionChallengeIds([]);
-    setLastPack(null);
-    setActionCounts({ pass: 3, dig: 3, reverse: 3 });
-    setActiveCard(null);
-    setIsFlipped(false);
-    setSpecialNote(null);
-    setDigDeeperPrompt(null);
-    setReversedToPlayer(null);
-
-    if (gameMode === 'cards') {
-      setLevelFilter(1);
-    }
-
-    soundEngine.playStokeFire();
-    setStokedPulse((n) => n + 1);
-    setScreen('play');
-  };
-
-  // === Board Mode: Roll Dice -> Hop -> Auto Flip Card ===
-  const handleRollDice = () => {
-    if (isRolling || turnRolled) return;
-    cancelPendingRoll();
-    setIsRolling(true);
-    setIsFlipped(false);
-    setActiveCard(null);
-    setSpecialNote(null);
-    setDigDeeperPrompt(null);
-    setReversedToPlayer(null);
-    soundEngine.playDiceRoll();
-
-    const steps = Math.floor(Math.random() * 4) + 1;
-
-    let ticks = 0;
-    spinIntervalRef.current = setInterval(() => {
-      ticks += 1;
-      setDiceValue(((ticks + Math.floor(Math.random() * 6)) % 6) + 1);
-      if (ticks >= 7) {
-        clearInterval(spinIntervalRef.current);
-        spinIntervalRef.current = null;
-        setDiceValue(steps);
-        animatePlayerHops(steps);
+      setCardKind('challenge');
+      setActiveCard(ch);
+      setSpecialNote(null);
+      setDigDeeperPrompt(null);
+      if (!preserveResponder) {
+        setReversedToPlayerId(null);
+        setPreviousResponderId(null);
+        setBounceCount(0);
+        setLeaping(false);
       }
-    }, 65);
-  };
+      setSessionChallengeIds((prev) => [...prev, ch.id]);
+      return ch;
+    },
+    [players.length, sessionChallengeIds, pullTopicCard]
+  );
 
-  const animatePlayerHops = (steps) => {
-    const pIndex = currentPlayerIndex;
-    const pId = players[pIndex].id;
-    const startPos = players[pIndex].position;
-    const tileCount = boardTiles.length;
+  // === Prepare New Game Session (auto-shuffles turn order every game!) ===
+  const enterPlaySession = useCallback(
+    (skipIntro = false) => {
+      const sanitizedPlayers = players.map((p, idx) => ({
+        ...p,
+        name: p.name.trim() || `P${idx + 1}`,
+        position: 0,
+        hand: makeHand(),
+        lobbySeatIndex: idx,
+      }));
+      const shuffledPlayers = shufflePlayers(sanitizedPlayers);
+      setPlayers(shuffledPlayers);
+      setBoardTiles(generateProceduralBoard());
+      setCurrentPlayerIndex(0);
+      setWarmthPoints(0);
+      setTurnRolled(false);
+      setShowBoardCardView(false);
+      setIsRolling(false);
+      setShowDie(false);
+      setLandedTileIndex(-1);
+      setHoppingPlayerId(null);
+      setDiceValue(1);
+      setSessionDrawnIds([]);
+      setSessionChallengeIds([]);
+      setLastPack(null);
+      setSpecialNote(null);
+      setDigDeeperPrompt(null);
+      setReversedToPlayerId(null);
+      setPreviousResponderId(null);
+      setBounceCount(0);
+      setLeaping(false);
+      setMatchPhase('idle');
+      setLeavingLobby(false);
+      setLit(true);
+      setScreen('play');
 
-    rollTimersRef.current.forEach(clearTimeout);
-    rollTimersRef.current = [];
+      if (gameMode === 'cards') {
+        const firstCard = drawSmartCard({
+          selectedPacks,
+          playerCount: sanitizedPlayers.length,
+          levelFilter: levelFilter || 1,
+          sessionDrawnIds: [],
+          lastPack: null,
+          customCards,
+        });
+        if (firstCard) {
+          setCardKind('topic');
+          setActiveCard(firstCard);
+          setSessionDrawnIds([firstCard.id]);
+          setLastPack(firstCard.pack);
+          setRiseOrigin({ fx: 0, fy: Math.round(70 * metrics.scale) });
+          setCardMotion(skipIntro ? 'idle' : 'rise');
+          setMotionKey((k) => k + 1);
+        } else {
+          setActiveCard(null);
+          setCardMotion('idle');
+        }
+      } else {
+        setActiveCard(null);
+        setCardMotion('idle');
+      }
 
-    for (let step = 1; step <= steps; step++) {
-      const timer = setTimeout(() => {
-        const nextPos = (startPos + step) % tileCount;
-        soundEngine.playHop();
-        setHoppingPlayerId(pId);
-        setPlayers((prev) =>
-          prev.map((p, idx) => (idx === pIndex ? { ...p, position: nextPos } : p))
+      const firstPlayerName = shuffledPlayers[0]?.name || 'P1';
+      const announceFirst = () =>
+        showToast(
+          uiText(
+            lang,
+            `隨機次序 · 由 ${firstPlayerName} 先開始`,
+            `Random order · ${firstPlayerName} goes first`
+          )
         );
 
-        if (step === steps) {
-          const finishTimer = setTimeout(() => {
-            setHoppingPlayerId(null);
-            setIsRolling(false);
-            setTurnRolled(true);
-            resolveBoardTile(boardTiles[nextPos]);
-          }, 280);
-          rollTimersRef.current.push(finishTimer);
+      if (skipIntro) {
+        setEnteringPlay(false);
+        setBusy(false);
+        announceFirst();
+      } else {
+        setEnteringPlay(true);
+        setBusy(true);
+        after(gameMode === 'cards' ? 800 : 1420, () => {
+          setEnteringPlay(false);
+          setCardMotion('idle');
+          setBusy(false);
+          announceFirst();
+        });
+      }
+    },
+    [players, gameMode, selectedPacks, levelFilter, customCards, metrics.scale, after, lang, showToast]
+  );
+
+  // === Matchstick Strike Ignition Sequence (PLAN.md §5) ===
+  const handleStrikeStart = useCallback(() => {
+    if (matchPhase !== 'idle' || lit || leavingLobby) return;
+    clearAllTimers();
+    setOpenSheet(null);
+    soundEngine.playMatchStrike();
+
+    if (prefersReducedMotion()) {
+      soundEngine.playStokeFire();
+      enterPlaySession(true);
+      return;
+    }
+
+    setMatchPhase('burn');
+    after(420, () => setMatchPhase('toss'));
+    after(1060, () => {
+      setLit(true);
+      setMatchPhase('gone');
+      soundEngine.playStokeFire();
+      triggerPuff();
+    });
+    after(1760, () => setLeavingLobby(true));
+    after(2280, () => enterPlaySession(false));
+  }, [matchPhase, lit, leavingLobby, clearAllTimers, after, triggerPuff, enterPlaySession]);
+
+  const handleSkipTransition = () => {
+    if (leavingLobby) {
+      clearAllTimers();
+      enterPlaySession(true);
+      return;
+    }
+    if (!enteringPlay) return;
+    clearAllTimers();
+    setEnteringPlay(false);
+    setCardMotion('idle');
+    setBusy(false);
+    const firstName = players[0]?.name || 'P1';
+    showToast(
+      uiText(
+        lang,
+        `隨機次序 · 由 ${firstName} 先開始`,
+        `Random order · ${firstName} goes first`
+      )
+    );
+  };
+
+  // === Return to Lobby (clean state reset) ===
+  const handleReturnHome = () => {
+    clearAllTimers();
+    setScreen('setup');
+    setLit(false);
+    setPuff(0);
+    setMatchPhase('idle');
+    setLeavingLobby(false);
+    setEnteringPlay(false);
+    setBusy(false);
+    setIsRolling(false);
+    setShowDie(false);
+    setLandedTileIndex(-1);
+    setHoppingPlayerId(null);
+    setTurnRolled(false);
+    setShowBoardCardView(false);
+    setActiveCard(null);
+    setCardMotion('idle');
+    setSpecialNote(null);
+    setDigDeeperPrompt(null);
+    setReversedToPlayerId(null);
+    setPreviousResponderId(null);
+    setBounceCount(0);
+    setLeaping(false);
+    setWarmthPoints(0);
+    setCurrentPlayerIndex(0);
+    setPlayers((prev) => prev.map((p) => ({ ...p, position: 0, hand: makeHand() })));
+  };
+
+  // === Settings Sheet Handlers ===
+  const handleSelectMode = (nextMode) => {
+    if (nextMode === gameMode) return;
+    clearAllTimers();
+    setMatchPhase('idle');
+    setLeavingLobby(false);
+    setEnteringPlay(false);
+    setPuff(0);
+    if (screen === 'setup') {
+      setLit(false);
+    }
+    setBusy(false);
+    setIsRolling(false);
+    setShowDie(false);
+    setLandedTileIndex(-1);
+    setHoppingPlayerId(null);
+    setCardMotion('idle');
+    setLeaping(false);
+    setGameMode(nextMode);
+    soundEngine.playCardFlip();
+
+    if (nextMode === 'cards') {
+      const cardLevel =
+        progressionMode === 'progressive' ? warmthToLevel(warmthPoints) : levelFilter;
+      if (progressionMode === 'progressive') {
+        setLevelFilter(cardLevel);
+      }
+      if (screen === 'play' && !activeCard) {
+        const drawn = pullTopicCard(cardLevel);
+        if (drawn) {
+          setCardMotion(prefersReducedMotion() ? 'idle' : 'deal');
+          setMotionKey((k) => k + 1);
+          if (!prefersReducedMotion()) {
+            after(600, () => setCardMotion('idle'));
+          }
         }
-      }, step * 210);
-      rollTimersRef.current.push(timer);
+      }
+    } else if (screen === 'play') {
+      // Returning to board keeps each player's remaining hand & original progressionMode intact
+      setShowBoardCardView(false);
+      setTurnRolled(Boolean(activeCard));
     }
   };
 
-  const resolveBoardTile = (tile) => {
-    const currWarmth = warmthPoints;
-    const currLv = isProgressiveBoard
-      ? warmthToLevel(currWarmth)
-      : levelFilter === 'mixed'
-        ? 'mixed'
-        : Number(levelFilter);
+  const handleSelectDepth = (depthKey) => {
+    soundEngine.playHop();
+    if (screen === 'setup') {
+      clearAllTimers();
+      setMatchPhase('idle');
+      setLit(false);
+      setPuff(0);
+      setLeavingLobby(false);
+      setEnteringPlay(false);
+      setBusy(false);
+    }
+    if (depthKey === 'auto') {
+      setProgressionMode('progressive');
+      return;
+    }
+    const nextFilter = depthKey === 'mixed' ? 'mixed' : Number(depthKey);
+    if (gameMode === 'board') {
+      setProgressionMode('free');
+    }
+    setLevelFilter(nextFilter);
+    if (screen === 'play' && gameMode === 'cards' && activeCard) {
+      clearAllTimers();
+      setMatchPhase('idle');
+      setLeavingLobby(false);
+      setEnteringPlay(false);
+      setBusy(false);
+      pullTopicCard(nextFilter);
+      if (!prefersReducedMotion()) {
+        setCardMotion('deal');
+        setMotionKey((k) => k + 1);
+        after(600, () => setCardMotion('idle'));
+      }
+    }
+  };
+
+  const handleManualStoke = () => {
+    if (busy || !isProgressiveBoard) return;
+    const currLv = warmthToLevel(warmthPoints);
+    if (currLv >= 4) return;
+    const nextThreshold = currLv * 3;
+    setWarmthPoints(nextThreshold);
+    triggerPuff();
+    soundEngine.playStokeFire();
+  };
+
+  // === Board Mode: Throw Die (0.85s) -> Hop (0.3s/step) -> Land Pop (0.8s) -> Rise Card (0.75s) ===
+  const resolveLandedTile = (pIndex, finalPos, instant = false) => {
+    const tile = boardTiles[finalPos];
+    const landedPlayer = players[pIndex];
+    const currLv = isProgressiveBoard ? warmthToLevel(warmthPoints) : levelFilter;
+
+    // Compute exact rise origin vector from the landed tile to the card center
+    const [tx, ty] = isLandscape
+      ? getLandscapeBoardPoint(finalPos)
+      : getPortraitBoardPoint(finalPos);
+    const origin = isLandscape
+      ? { fx: Math.round((tx - 632) * metrics.scale), fy: Math.round((ty - 195) * metrics.scale) }
+      : { fx: Math.round((tx - 195) * metrics.scale), fy: Math.round((ty - 368) * metrics.scale) };
+    setRiseOrigin(origin);
 
     if (tile.type === 'challenge') {
-      pullChallengeCard();
+      pullChallengeCard(false);
     } else if (tile.type === 'loot') {
-      setActionCounts((prev) => ({
-        pass: prev.pass + 1,
-        dig: prev.dig + 1,
-        reverse: prev.reverse + 1,
-      }));
+      setPlayers((prev) =>
+        prev.map((p, idx) =>
+          idx === pIndex
+            ? {
+                ...p,
+                hand: {
+                  pass: p.hand.pass + 1,
+                  dig: p.hand.dig + 1,
+                  reverse: p.hand.reverse + 1,
+                },
+              }
+            : p
+        )
+      );
       soundEngine.playReaction();
       pullTopicCard(
         currLv,
-        uiText(lang, '營地補給 · 全部功能卡 +1', 'Supply Drop · All Actions +1')
+        { kind: 'loot', playerId: landedPlayer.id },
+        false
       );
     } else if (tile.type === 'stoke') {
-      const nextWarmth = currWarmth + 2;
+      const nextWarmth = warmthPoints + 2;
       setWarmthPoints(nextWarmth);
-      setStokedPulse((n) => n + 1);
+      triggerPuff();
       soundEngine.playStokeFire();
       const boostedLv = isProgressiveBoard
         ? warmthToLevel(nextWarmth)
@@ -460,988 +759,868 @@ export default function App() {
           : Math.min(4, Number(levelFilter) + 1);
       pullTopicCard(
         boostedLv,
-        uiText(lang, '加柴升溫 · 夜空更深', 'Fire Stoked · Deeper Level')
+        { zh: '加柴升溫，營火更旺', en: 'Fire stoked (+2 warmth)' },
+        false
       );
     } else if (tile.type === 'star') {
-      const deeperLv = currLv === 'mixed' ? 4 : Math.min(4, Number(currLv) + 1);
+      const deeper = currLv === 'mixed' ? 4 : Math.min(4, Number(currLv) + 1);
       soundEngine.playDigDeeper();
       pullTopicCard(
-        deeperLv,
-        uiText(lang, `星夜深潛 · 直達 Lv.${deeperLv}`, `Deep Spark · Lv.${deeperLv}`)
+        deeper,
+        { zh: `星夜深潛 · 直入第 ${deeper} 層`, en: `Starlight · Dive to Lv.${deeper}` },
+        false
       );
     } else {
-      pullTopicCard(currLv);
+      pullTopicCard(currLv, null, false);
     }
 
+    setTurnRolled(true);
     setShowBoardCardView(true);
-    const flipTimer = setTimeout(() => {
-      soundEngine.playCardFlip();
-      setIsFlipped(true);
-    }, 240);
-    rollTimersRef.current.push(flipTimer);
+    soundEngine.playCardFlip();
+
+    if (instant) {
+      setCardMotion('idle');
+      setBusy(false);
+    } else {
+      setCardMotion('rise');
+      setMotionKey((k) => k + 1);
+      setBusy(true);
+      after(750, () => {
+        setCardMotion('idle');
+        setBusy(false);
+      });
+    }
   };
 
-  // === Card Flip Trigger ===
-  const handleCardBackTap = () => {
-    if (gameMode === 'board' && !turnRolled) {
-      handleRollDice();
+  const handleRollDice = () => {
+    if (busy || isRolling || turnRolled || gameMode !== 'board') return;
+    clearAllTimers();
+    setToast(null);
+
+    const steps = 1 + Math.floor(Math.random() * 4);
+    const pIndex = currentPlayerIndex;
+    const pId = players[pIndex].id;
+    const startPos = players[pIndex].position;
+    const finalPos = (startPos + steps) % boardTiles.length;
+
+    setDiceValue(steps);
+    soundEngine.playDiceRoll();
+
+    if (prefersReducedMotion()) {
+      setPlayers((prev) =>
+        prev.map((p, idx) => (idx === pIndex ? { ...p, position: finalPos } : p))
+      );
+      resolveLandedTile(pIndex, finalPos, true);
       return;
     }
-    if (!activeCard) {
-      const drawn = pullTopicCard();
-      if (!drawn) return;
-    }
-    soundEngine.playCardFlip();
-    setIsFlipped(true);
-  };
 
-  // === Next Turn / Next Card ===
-  const handleNextTurn = () => {
-    cancelPendingRoll();
-    const nextIdx = (currentPlayerIndex + 1) % players.length;
-    setCurrentPlayerIndex(nextIdx);
-    setTurnNumber((n) => n + 1);
+    setBusy(true);
+    setIsRolling(true);
+    setShowDie(true);
+    setLandedTileIndex(-1);
 
-    if (isProgressiveBoard) {
-      const prevLv = warmthToLevel(warmthPoints);
-      const nextWarmth = warmthPoints + 1;
-      setWarmthPoints(nextWarmth);
-      const nextLv = warmthToLevel(nextWarmth);
-      if (nextLv > prevLv) {
-        const meta = getLevelMeta(nextLv);
-        setStokedPulse((n) => n + 1);
-        soundEngine.playStokeFire();
-        showToast(
-          uiText(lang, `已升溫至 Lv.${meta.level} ${meta.shortZh}`, `Warmed up to Lv.${meta.level}`)
+    for (let step = 1; step <= steps; step++) {
+      after(900 + step * 300, () => {
+        const nextPos = (startPos + step) % boardTiles.length;
+        soundEngine.playHop();
+        setHoppingPlayerId(pId);
+        setPlayers((prev) =>
+          prev.map((p, idx) => (idx === pIndex ? { ...p, position: nextPos } : p))
         );
-      }
+      });
     }
 
-    if (gameMode === 'board') {
-      setShowBoardCardView(false);
-      setTurnRolled(false);
-      setIsFlipped(false);
-      setActiveCard(null);
-      setSpecialNote(null);
-      setDigDeeperPrompt(null);
-      setReversedToPlayer(null);
-    } else {
-      setIsSwapping(true);
-      soundEngine.playCardFlip();
-      setTimeout(() => {
-        const drawn = pullTopicCard();
-        if (drawn) setIsFlipped(true);
-        setIsSwapping(false);
-      }, 160);
-    }
+    // Pop landed tile name (~0.8s pause before card rises)
+    after(900 + steps * 300 + 260, () => {
+      setHoppingPlayerId(null);
+      setShowDie(false);
+      setLandedTileIndex(finalPos);
+    });
+
+    after(900 + steps * 300 + 1050, () => {
+      setLandedTileIndex(-1);
+      setIsRolling(false);
+      resolveLandedTile(pIndex, finalPos, false);
+    });
   };
 
-  // === Function Cards ===
-  const unlimitedActions = gameMode === 'cards';
+  // === Per-Player Hand Spend Helper ===
+  const spendHandCard = (playerId, key) => {
+    setPlayers((prev) =>
+      prev.map((p) =>
+        p.id === playerId
+          ? { ...p, hand: { ...p.hand, [key]: Math.max(0, (p.hand?.[key] ?? 0) - 1) } }
+          : p
+      )
+    );
+  };
 
-  const handlePassCard = () => {
-    if (!isFlipped) return;
-    if (!unlimitedActions && actionCounts.pass <= 0) return;
-    if (!unlimitedActions) {
-      setActionCounts((prev) => ({ ...prev, pass: prev.pass - 1 }));
-    }
-    setIsSwapping(true);
+  // === Action 1: Burn Card ("燒咗佢" — 0.95s burn + 0.6s deal) ===
+  const handleBurnCard = () => {
+    if (busy || !activeCard) return;
+    if (!unlimitedActions && responderHand.pass <= 0) return;
+    clearAllTimers();
+
+    if (!unlimitedActions) spendHandCard(activeResponderId, 'pass');
     soundEngine.playCardFlip();
-    setTimeout(() => {
-      if (cardKind === 'challenge') pullChallengeCard();
-      else pullTopicCard(activeCard?.level || null);
-      setIsSwapping(false);
-    }, 160);
-  };
 
-  const handleDigDeeper = () => {
-    if (!isFlipped || cardKind !== 'topic' || !activeCard) return;
-    if (!unlimitedActions && actionCounts.dig <= 0) return;
-    if (!unlimitedActions && !digDeeperPrompt) {
-      setActionCounts((prev) => ({ ...prev, dig: prev.dig - 1 }));
+    const swapToNewCard = () => {
+      if (cardKind === 'challenge') {
+        pullChallengeCard(true);
+      } else {
+        pullTopicCard(activeCard?.level || null, null, true);
+      }
+    };
+
+    if (prefersReducedMotion()) {
+      swapToNewCard();
+      setCardMotion('idle');
+      return;
     }
-    const prompt = pickRandomDigDeeper(activeCard, digDeeperPrompt?.zh);
-    setDigDeeperPrompt(prompt);
-    soundEngine.playDigDeeper();
+
+    setBusy(true);
+    setCardMotion('burn');
+    setMotionKey((k) => k + 1);
+
+    after(950, () => {
+      swapToNewCard();
+      setCardMotion('deal');
+      setMotionKey((k) => k + 1);
+    });
+
+    after(1550, () => {
+      setCardMotion('idle');
+      setBusy(false);
+    });
   };
 
-  const activeResponderId = reversedToPlayer?.id || currentPlayer?.id;
+  // === Action 2: Others Dig Deeper ("追問" — 0.6s unfold, max 1 per card) ===
+  const handleDigByPlayer = (askerId) => {
+    if (busy || !activeCard || cardKind !== 'topic' || digDeeperPrompt) return;
+    if (askerId === activeResponderId) return;
+    const asker = players.find((p) => p.id === askerId);
+    if (!asker) return;
+    if (!unlimitedActions && (asker.hand?.dig ?? 0) <= 0) return;
+
+    if (!unlimitedActions) spendHandCard(asker.id, 'dig');
+    const prompt = pickRandomDigDeeper(activeCard, null);
+    setDigDeeperPrompt({
+      ...prompt,
+      askerId: asker.id,
+      askerName: asker.name,
+    });
+    soundEngine.playDigDeeper();
+
+    if (!prefersReducedMotion()) {
+      setBusy(true);
+      after(600, () => setBusy(false));
+    }
+  };
+
+  // === Action 3: Bounce / Reverse ("反彈" — 0.8s bncA/bncB + leap + popA/popB, upright text!) ===
+  const applyReverseTarget = (targetPlayer) => {
+    if (busy || !activeCard) return;
+    if (!unlimitedActions && responderHand.reverse <= 0) return;
+
+    if (!unlimitedActions) spendHandCard(activeResponderId, 'reverse');
+    setPreviousResponderId(activeResponderId);
+    setReversedToPlayerId(targetPlayer.id);
+    setOpenSheet(null);
+    soundEngine.playReverse();
+
+    if (prefersReducedMotion()) return;
+
+    setBounceCount((c) => c + 1);
+    setLeaping(true);
+    setBusy(true);
+    after(800, () => {
+      setLeaping(false);
+      setBusy(false);
+    });
+  };
 
   const handleReverseCard = () => {
-    if (!isFlipped) return;
-    if (!unlimitedActions && actionCounts.reverse <= 0) return;
+    if (busy || !activeCard) return;
+    if (!unlimitedActions && responderHand.reverse <= 0) return;
     const eligibleTargets = players.filter((p) => p.id !== activeResponderId);
     if (eligibleTargets.length === 1) {
       applyReverseTarget(eligibleTargets[0]);
     } else if (eligibleTargets.length > 1) {
-      setShowReversePicker(true);
+      setOpenSheet('reverse');
     }
   };
 
-  const applyReverseTarget = (targetPlayer) => {
-    if (!unlimitedActions) {
-      setActionCounts((prev) => ({ ...prev, reverse: prev.reverse - 1 }));
-    }
-    setReversedToPlayer(targetPlayer);
-    setShowReversePicker(false);
-    soundEngine.playReverse();
-  };
+  // === Answer Done ("XX答完" — 0.58s fly to fire, advance turn to ORIGINAL player's next!) ===
+  const handleNextTurn = () => {
+    if (busy || !activeCard) return;
+    clearAllTimers();
 
-  // === Illustrated Reaction Stickers ===
-  const handleTriggerReaction = (sticker) => {
-    soundEngine.playReaction();
-    const uid = `${Date.now()}-${Math.random()}`;
-    const burst = {
-      ...sticker,
-      uid,
-      leftPct: isLandscape ? 32 + Math.random() * 44 : 16 + Math.random() * 68,
-      sway: (Math.random() > 0.5 ? 1 : -1) * (14 + Math.random() * 22),
+    const finishTurn = () => {
+      const nextIdx = (currentPlayerIndex + 1) % players.length;
+      setCurrentPlayerIndex(nextIdx);
+
+      if (isProgressiveBoard) {
+        const prevLv = warmthToLevel(warmthPoints);
+        const nextWarmth = warmthPoints + 1;
+        setWarmthPoints(nextWarmth);
+        const nextLv = warmthToLevel(nextWarmth);
+        if (nextLv > prevLv) {
+          soundEngine.playStokeFire();
+        }
+      }
+
+      setDigDeeperPrompt(null);
+      setReversedToPlayerId(null);
+      setPreviousResponderId(null);
+      setBounceCount(0);
+      setLeaping(false);
+
+      if (gameMode === 'board') {
+        setShowBoardCardView(false);
+        setTurnRolled(false);
+        setActiveCard(null);
+        setSpecialNote(null);
+        setCardMotion('idle');
+        triggerPuff();
+        setBusy(false);
+      } else {
+        pullTopicCard(null, null, false);
+        if (prefersReducedMotion()) {
+          setCardMotion('idle');
+          setBusy(false);
+        } else {
+          setCardMotion('deal');
+          setMotionKey((k) => k + 1);
+          after(600, () => {
+            setCardMotion('idle');
+            setBusy(false);
+          });
+        }
+      }
     };
-    setReactionBursts((prev) => [...prev.slice(-8), burst]);
-    setTimeout(() => {
-      setReactionBursts((prev) => prev.filter((b) => b.uid !== uid));
-    }, 2000);
-  };
 
-  const handleManualStoke = () => {
-    const currLv = warmthToLevel(warmthPoints);
-    const nextThreshold = currLv === 1 ? 3 : currLv === 2 ? 6 : 9;
-    setWarmthPoints(nextThreshold);
-    setStokedPulse((n) => n + 1);
-    soundEngine.playStokeFire();
-    const nextMeta = getLevelMeta(Math.min(4, currLv + 1));
-    showToast(uiText(lang, `已升至 Lv.${nextMeta.level}`, `Now at Lv.${nextMeta.level}`));
-  };
+    if (prefersReducedMotion()) {
+      finishTurn();
+      return;
+    }
 
-  const handleToggleInGameMode = () => {
-    cancelPendingRoll();
-    const nextMode = gameMode === 'board' ? 'cards' : 'board';
-    setGameMode(nextMode);
-    setShowBoardCardView(false);
+    setBusy(true);
+    setCardMotion('fly');
+    setMotionKey((k) => k + 1);
     soundEngine.playCardFlip();
-    if (nextMode === 'cards') {
-      if (isProgressiveBoard) setLevelFilter(warmthToLevel(warmthPoints));
-    } else {
-      setTurnRolled(Boolean(activeCard && isFlipped));
-    }
+    after(580, finishTurn);
   };
 
-  const handleSelectFreeLevel = (nextLv) => {
-    setLevelFilter(nextLv);
-    soundEngine.playHop();
-    if (gameMode === 'cards' && isFlipped) {
-      setIsSwapping(true);
-      setTimeout(() => {
-        pullTopicCard(nextLv);
-        setIsSwapping(false);
-      }, 150);
-    }
-  };
-
-  // Portrait separates Board Stage & Card Reveal Stage; Landscape shows Left-Board + Right-Card simultaneously!
-  const isPortraitBoardView =
-    screen === 'play' && !isLandscape && gameMode === 'board' && !showBoardCardView;
-  const isPortraitCardView =
-    screen === 'play' && !isLandscape && (gameMode === 'cards' || showBoardCardView);
+  const levelMeta = getLevelMeta(activeLevel);
+  const activeResponderMascot = getMascotById(activeResponder?.mascotId);
+  const previousResponderMascot = getMascotById(previousResponder?.mascotId);
 
   const frameClass = [
     'app-frame',
-    screen === 'setup' ? 'is-home' : '',
+    screen === 'setup' ? 'is-home' : 'is-play',
     isLandscape ? 'is-landscape' : 'is-portrait',
     isCssRotated ? 'is-rotated-90' : '',
   ]
     .filter(Boolean)
     .join(' ');
 
-  return (
-    <div className="app-viewport" data-level={activeLevel}>
-      <AmbientSky level={activeLevel} stokedPulse={stokedPulse} />
+  const isPortraitCardView =
+    screen === 'play' && !isLandscape && (gameMode === 'cards' || showBoardCardView);
+  const showMoon = screen === 'setup' || (!isLandscape && !isPortraitCardView);
 
-      {/* App Frame contains ALL sheets, overlays & toasts so 1-tap 90deg rotation works 100% natively! */}
-      <div className={frameClass}>
-        <ReactionOverlay bursts={reactionBursts} lang={lang} />
+  const handleSelectLang = (nextLang) => {
+    soundEngine.playHop();
+    setLang(nextLang);
+    setPlayers((prev) =>
+      prev.map((p) => {
+        const m = getMascotById(p.mascotId);
+        if (nextLang === 'en' && p.name === m.defaultPlayerZh) {
+          return { ...p, name: m.defaultPlayerEn };
+        }
+        if (nextLang !== 'en' && p.name === m.defaultPlayerEn) {
+          return { ...p, name: m.defaultPlayerZh };
+        }
+        return p;
+      })
+    );
+  };
+
+  const resolvedSpecialNote = useMemo(() => {
+    if (!specialNote) return null;
+    if (typeof specialNote === 'string') return specialNote;
+    if (specialNote.kind === 'loot') {
+      const owner = players.find((p) => p.id === specialNote.playerId);
+      const ownerName = owner?.name || '';
+      return uiText(
+        lang,
+        `${ownerName} 攞到補給，三款卡各加 1 張`,
+        `${ownerName} got supplies (+1 to each action)`
+      );
+    }
+    return uiText(lang, specialNote.zh, specialNote.en);
+  }, [specialNote, players, lang]);
+
+  const resolvedDigDeeper = useMemo(() => {
+    if (!digDeeperPrompt) return null;
+    const asker = players.find((p) => p.id === digDeeperPrompt.askerId);
+    return {
+      ...digDeeperPrompt,
+      askerName: asker?.name || digDeeperPrompt.askerName,
+    };
+  }, [digDeeperPrompt, players]);
+
+  const isLobbyIgniting =
+    screen === 'setup' && (matchPhase !== 'idle' || lit || leavingLobby);
+
+  const popAnim =
+    leaping && bounceCount > 0
+      ? `${bounceCount % 2 ? 'popA' : 'popB'} 0.8s ease-out`
+      : 'none';
+
+  return (
+    <div className="app-viewport" data-theme-level={themeLevel}>
+      <div
+        ref={frameRef}
+        className={frameClass}
+        onClick={enteringPlay || leavingLobby ? handleSkipTransition : undefined}
+      >
+        <AmbientSky isLandscape={isLandscape} showMoon={showMoon} />
+
+        {/* Stationary Settings Button (top-right normally; bottom-left in Landscape Board matching storyboard #20) */}
+        <button
+          id="open-settings-btn"
+          type="button"
+          className={`paper-topbar-settings ${
+            screen === 'play' && isLandscape && gameMode === 'board'
+              ? 'is-landscape-board-corner'
+              : ''
+          }`}
+          disabled={isLobbyIgniting}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (isLobbyIgniting) return;
+            setOpenSheet('settings');
+          }}
+          aria-label={uiText(lang, '設定', 'Settings')}
+        >
+          <SettingsIcon />
+        </button>
+
+        {/* In-game Top Bar (Back + Level Name Pill) */}
+        {screen === 'play' && (
+          <div className={`paper-play-topbar ${isLandscape ? 'is-landscape' : ''}`}>
+            <button
+              id="back-nav-btn"
+              type="button"
+              className="paper-round-btn"
+              style={{
+                animation: enteringPlay
+                  ? 'inDn 0.45s 0.85s cubic-bezier(.2,.9,.3,1.2) both'
+                  : 'none',
+              }}
+              onClick={() => {
+                if (gameMode === 'board' && showBoardCardView && !isLandscape) {
+                  setShowBoardCardView(false);
+                } else {
+                  handleReturnHome();
+                }
+              }}
+              aria-label={
+                gameMode === 'board' && showBoardCardView && !isLandscape
+                  ? uiText(lang, '返回棋盤', 'Back to board')
+                  : uiText(lang, '返回大堂', 'Back to lobby')
+              }
+            >
+              <BackArrowIcon />
+            </button>
+
+            {(!isLandscape || gameMode === 'cards') && (
+              <div
+                className="paper-level-pill"
+                id="active-level-pill"
+                style={{
+                  animation: enteringPlay
+                    ? 'inDn 0.45s 0.85s cubic-bezier(.2,.9,.3,1.2) both'
+                    : 'none',
+                }}
+              >
+                {uiText(lang, levelMeta.shortZh, levelMeta.shortEn)}
+              </div>
+            )}
+          </div>
+        )}
 
         {toast && (
-          <div className="toast-banner" role="status">
+          <div
+            className={`paper-toast ${
+              screen === 'play' && gameMode === 'board' && !isLandscape && !showBoardCardView
+                ? 'is-board-bottom'
+                : ''
+            }`}
+            role="status"
+            aria-live="polite"
+          >
             {toast}
           </div>
         )}
 
-        {screen === 'setup' && (
-          <div className="home-bg-layer" aria-hidden="true">
-            <img
-              src={isLandscape ? '/art/campfire_hero.webp' : '/art/home_backdrop.webp'}
-              alt=""
-              className="home-bg-img"
-            />
-            <div className="home-bg-scrim" />
-          </div>
-        )}
-
-        {/* Slim Native Top App Bar */}
-        <header className="top-bar">
-          <div className="top-bar-left">
-            {screen === 'setup' ? (
-              <span
-                className={`offline-badge ${isOffline ? 'is-offline' : ''}`}
-                id="offline-status-badge"
-              >
-                {isOffline ? <WifiOff size={12} /> : <CheckCircle2 size={12} />}
-                <span>
-                  {isOffline
-                    ? uiText(lang, '離線中', 'Offline')
-                    : swReady
-                      ? uiText(lang, '可離線', 'Offline Ready')
-                      : uiText(lang, '支援離線', 'Offline')}
-                </span>
-              </span>
-            ) : !isLandscape && showBoardCardView ? (
-              <button
-                id="peek-board-btn"
-                type="button"
-                className="icon-btn"
-                onClick={() => setShowBoardCardView(false)}
-              >
-                <ArrowLeft size={15} />
-                <span>{uiText(lang, '棋盤', 'Board')}</span>
-              </button>
-            ) : (
-              <>
-                <button
-                  id="back-to-setup-btn"
-                  type="button"
-                  className="icon-btn icon-only"
-                  onClick={() => {
-                    cancelPendingRoll();
-                    setScreen('setup');
-                  }}
-                  aria-label={uiText(lang, '大堂', 'Home')}
-                >
-                  <ArrowLeft size={15} />
-                </button>
-                <button
-                  id="switch-ingame-mode-btn"
-                  type="button"
-                  className="icon-btn"
-                  onClick={handleToggleInGameMode}
-                >
-                  {gameMode === 'board' ? <Layers size={14} /> : <Compass size={14} />}
-                  <span>
-                    {gameMode === 'board'
-                      ? uiText(lang, '純卡', 'Cards')
-                      : uiText(lang, '棋盤', 'Board')}
-                  </span>
-                </button>
-              </>
-            )}
-          </div>
-
-          {/* Landscape Center Top-Bar Slot: Inline Warmth/Level (Board) OR Active Camper Pill (Pure Cards) */}
-          {screen === 'play' && isLandscape && gameMode === 'board' && (
-            <div className="top-bar-center">
-              <LevelBar
-                lang={lang}
-                variant="inline-pill"
-                isProgressive={isProgressiveBoard}
-                activeLevel={activeLevel}
-                levelFilter={levelFilter}
-                onSelectLevelFilter={handleSelectFreeLevel}
-                warmthPoints={warmthPoints}
-                onStokeFire={handleManualStoke}
-              />
-            </div>
-          )}
-
-          {screen === 'play' && isLandscape && gameMode === 'cards' && (
-            <div className="top-bar-center">
-              <div className="top-camper-pill">
-                <img src={currentMascot.image} alt={currentPlayer.name} />
-                <span id="current-player-name">{currentPlayer.name}</span>
-                <div className="turn-roster-dots" aria-hidden="true">
-                  {players.map((p, idx) => (
-                    <img
-                      key={p.id}
-                      src={getMascotById(p.mascotId).image}
-                      alt=""
-                      className={`mini-roster-avatar ${idx === currentPlayerIndex ? 'active' : ''}`}
-                    />
-                  ))}
-                </div>
-                <button
-                  id="ingame-custom-btn"
-                  type="button"
-                  className="icon-btn icon-only tiny"
-                  onClick={() => setShowCustomModal(true)}
-                  aria-label={uiText(lang, '牌庫', 'Deck')}
-                >
-                  <SlidersHorizontal size={13} />
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className="top-bar-right">
-            <div className="lang-toggle" role="group" aria-label="Language">
-              <button
-                id="lang-zh"
-                type="button"
-                className={`lang-chip ${lang === 'zh' ? 'active' : ''}`}
-                onClick={() => setLang('zh')}
-              >
-                中
-              </button>
-              <button
-                id="lang-both"
-                type="button"
-                className={`lang-chip ${lang === 'both' ? 'active' : ''}`}
-                onClick={() => setLang('both')}
-              >
-                雙語
-              </button>
-              <button
-                id="lang-en"
-                type="button"
-                className={`lang-chip ${lang === 'en' ? 'active' : ''}`}
-                onClick={() => setLang('en')}
-              >
-                EN
-              </button>
-            </div>
-
-            {!isPhysicalLandscape && (
-              <button
-                id="rotate-layout-btn"
-                type="button"
-                className={`icon-btn icon-only ${forceLandscape ? 'is-active-toggle' : ''}`}
-                onClick={() => {
-                  soundEngine.playHop();
-                  setForceLandscape((v) => !v);
-                }}
-                aria-label={uiText(lang, '切換橫屏', 'Toggle Landscape')}
-                title={uiText(lang, '一鍵轉橫屏桌遊模式', 'Toggle Landscape Tabletop')}
-              >
-                <RotateCw size={14} />
-              </button>
-            )}
-
-            <button
-              id="sound-toggle-btn"
-              type="button"
-              className="icon-btn icon-only"
-              onClick={() => setSoundOn((s) => !s)}
-              aria-label={soundOn ? 'Mute' : 'Unmute'}
-            >
-              {soundOn ? <Volume2 size={15} /> : <VolumeX size={15} />}
-            </button>
-          </div>
-        </header>
-
-        {/* === SCREEN 1: HOME (Responsive Portrait Full-Bleed OR Landscape Split) === */}
+        {/* === SCREEN 1: PAPER-CUT LOBBY === */}
         {screen === 'setup' && (
           <SetupScreen
             lang={lang}
+            isLandscape={isLandscape}
+            isCssRotated={isCssRotated}
+            metrics={metrics}
             gameMode={gameMode}
-            setGameMode={setGameMode}
             progressionMode={progressionMode}
-            setProgressionMode={setProgressionMode}
             selectedPacks={selectedPacks}
             players={players}
             customCards={customCards}
-            onStartGame={handleStartGame}
-            onOpenPlayersSheet={() => setOpenLobbySheet('players')}
-            onOpenPacksSheet={() => setOpenLobbySheet('packs')}
-            onOpenCustomModal={() => setShowCustomModal(true)}
+            lit={lit}
+            puff={puff}
+            leaving={leavingLobby}
+            matchPhase={matchPhase}
+            activeLevel={activeLevel}
+            onToggleMode={() => {
+              const next = gameMode === 'board' ? 'cards' : 'board';
+              setGameMode(next);
+              soundEngine.playHop();
+            }}
+            onTogglePace={() => {
+              if (gameMode === 'cards') return;
+              setProgressionMode((p) => (p === 'progressive' ? 'free' : 'progressive'));
+              soundEngine.playHop();
+            }}
+            onOpenPlayersSheet={() => setOpenSheet('players')}
+            onAddPlayer={() => {
+              soundEngine.playHop();
+              handleChangePlayerCount(players.length + 1);
+            }}
+            onOpenPacksSheet={() => setOpenSheet('packs')}
+            onStrikeStart={handleStrikeStart}
           />
         )}
 
-        {/* === PORTRAIT MODE: FULL-SCREEN BOARD STAGE === */}
-        {isPortraitBoardView && (
-          <main className="app-stage">
-            <LevelBar
+        {/* === SCREEN 2A: BOARD STAGE (Portrait Fullscreen / Landscape Left Half) === */}
+        {screen === 'play' && gameMode === 'board' && (
+          <BoardRing
+            tiles={boardTiles}
+            players={players}
+            currentPlayerIndex={currentPlayerIndex}
+            activeLevel={activeLevel}
+            puff={puff}
+            isProgressive={isProgressiveBoard}
+            hoppingPlayerId={hoppingPlayerId}
+            landedTileIndex={landedTileIndex}
+            showDie={showDie}
+            dieValue={diceValue}
+            entering={enteringPlay}
+            busy={busy}
+            isLandscape={isLandscape}
+            metrics={metrics}
+            lang={lang}
+            turnRolled={turnRolled}
+            hasActiveCard={Boolean(activeCard)}
+            onManualStoke={handleManualStoke}
+            onRoll={handleRollDice}
+            onViewCard={() => setShowBoardCardView(true)}
+            dimmed={!isLandscape && showBoardCardView}
+          />
+        )}
+
+        {/* === SCREEN 2B: PORTRAIT CARD VIEW (Board Card Reveal OR Pure Cards Mode) === */}
+        {isPortraitCardView && (
+          <main className="paper-card-screen">
+            <OthersDigRow
               lang={lang}
-              isProgressive={isProgressiveBoard}
-              activeLevel={activeLevel}
-              levelFilter={levelFilter}
-              onSelectLevelFilter={handleSelectFreeLevel}
-              warmthPoints={warmthPoints}
-              onStokeFire={handleManualStoke}
-            />
-
-            <section className="turn-pill-row" aria-label="Current player">
-              <img
-                src={currentMascot.image}
-                alt={currentPlayer.name}
-                className="turn-avatar"
-              />
-              <div className="turn-text">
-                <span className="turn-kicker">{uiText(lang, '輪到你', 'Your Turn')}</span>
-                <span className="turn-name" id="current-player-name">
-                  {currentPlayer.name}
-                </span>
-              </div>
-              <div className="turn-roster-dots" aria-hidden="true">
-                {players.map((p, idx) => (
-                  <img
-                    key={p.id}
-                    src={getMascotById(p.mascotId).image}
-                    alt=""
-                    className={`mini-roster-avatar ${idx === currentPlayerIndex ? 'active' : ''}`}
-                  />
-                ))}
-              </div>
-              <button
-                id="ingame-custom-btn"
-                type="button"
-                className="icon-btn icon-only"
-                onClick={() => setShowCustomModal(true)}
-                aria-label={uiText(lang, '牌庫', 'Deck')}
-              >
-                <SlidersHorizontal size={14} />
-              </button>
-            </section>
-
-            <BoardRing
-              tiles={boardTiles}
               players={players}
-              currentPlayerIndex={currentPlayerIndex}
-              activeLevel={activeLevel}
-              hoppingPlayerId={hoppingPlayerId}
-              lang={lang}
+              activeResponderId={activeResponderId}
+              cardKind={cardKind}
+              hasCard={Boolean(activeCard)}
+              hasDigDeeper={Boolean(resolvedDigDeeper)}
+              digAskerId={resolvedDigDeeper?.askerId || null}
+              unlimitedActions={unlimitedActions}
+              busy={busy}
+              entering={enteringPlay && gameMode === 'cards'}
+              onDigByPlayer={handleDigByPlayer}
             />
 
-            <div className="board-bottom-dock">
-              {turnRolled && activeCard ? (
-                <button
-                  id="reopen-card-btn"
-                  type="button"
-                  className="primary-cta"
-                  onClick={() => setShowBoardCardView(true)}
-                >
-                  <Sparkles size={18} />
-                  <span>{uiText(lang, '睇返今輪卡牌', 'View Current Card')}</span>
-                </button>
-              ) : (
+            <CardStage
+              lang={lang}
+              activeCard={activeCard}
+              cardKind={cardKind}
+              specialNote={resolvedSpecialNote}
+              digDeeperPrompt={resolvedDigDeeper}
+              motion={cardMotion}
+              motionKey={motionKey}
+              bounceCount={bounceCount}
+              isBouncing={leaping}
+              riseOrigin={riseOrigin}
+              levelLabel={uiText(lang, levelMeta.shortZh, levelMeta.shortEn)}
+              isLandscape={false}
+              onCardBackClick={handleRollDice}
+            />
+
+            <ResponderActionsRow
+              lang={lang}
+              hand={responderHand}
+              hasCard={Boolean(activeCard)}
+              unlimitedActions={unlimitedActions}
+              busy={busy}
+              onBurn={handleBurnCard}
+              onReverse={handleReverseCard}
+            />
+
+            <div className="responder-bottom-bar">
+              <div className="responder-mascot-stage">
+                <div className="responder-mascot-clip">
+                  <img
+                    key={`pop-${bounceCount}-${activeResponderId}`}
+                    src={activeResponderMascot.image}
+                    alt={activeResponder?.name || ''}
+                    className="responder-mascot-img"
+                    style={{ animation: popAnim }}
+                  />
+                </div>
+                {leaping && (
+                  <img
+                    key={`leap-${bounceCount}`}
+                    src={previousResponderMascot.image}
+                    alt=""
+                    aria-hidden="true"
+                    className="responder-mascot-leap"
+                  />
+                )}
+              </div>
+
+              <button
+                id="next-turn-btn"
+                type="button"
+                className={`responder-done-btn ${!activeCard ? 'is-unavailable' : ''}`}
+                disabled={busy || !activeCard}
+                onClick={handleNextTurn}
+              >
+                {uiText(
+                  lang,
+                  `${activeResponder?.name || ''}答完`,
+                  `${activeResponder?.name || ''} Done`
+                )}
+              </button>
+            </div>
+          </main>
+        )}
+
+        {/* === SCREEN 2C: LANDSCAPE RIGHT PANEL (Board Mode) OR CENTERED WIDE CARD (Pure Cards) === */}
+        {screen === 'play' && isLandscape && (
+          <main
+            className={`paper-landscape-panel ${
+              gameMode === 'cards' ? 'is-pure-cards' : 'is-board-side'
+            }`}
+            style={
+              gameMode === 'board'
+                ? {
+                    left: `${Math.round(metrics.x(414))}px`,
+                  }
+                : undefined
+            }
+          >
+            <OthersDigRow
+              lang={lang}
+              players={players}
+              activeResponderId={activeResponderId}
+              cardKind={cardKind}
+              hasCard={Boolean(activeCard)}
+              hasDigDeeper={Boolean(resolvedDigDeeper)}
+              digAskerId={resolvedDigDeeper?.askerId || null}
+              unlimitedActions={unlimitedActions}
+              busy={busy}
+              entering={enteringPlay && gameMode === 'cards'}
+              isLandscape
+              onDigByPlayer={handleDigByPlayer}
+            />
+
+            <CardStage
+              lang={lang}
+              activeCard={activeCard}
+              cardKind={cardKind}
+              specialNote={resolvedSpecialNote}
+              digDeeperPrompt={resolvedDigDeeper}
+              motion={cardMotion}
+              motionKey={motionKey}
+              bounceCount={bounceCount}
+              isBouncing={leaping}
+              riseOrigin={riseOrigin}
+              levelLabel={uiText(lang, levelMeta.shortZh, levelMeta.shortEn)}
+              currentPlayerName={currentPlayer?.name || ''}
+              isLandscape
+              onCardBackClick={handleRollDice}
+            />
+
+            <div className="landscape-bottom-row">
+              <div className="responder-mascot-stage is-compact">
+                <div className="responder-mascot-clip">
+                  <img
+                    key={`pop-l-${bounceCount}-${activeResponderId}`}
+                    src={activeResponderMascot.image}
+                    alt={activeResponder?.name || ''}
+                    className="responder-mascot-img"
+                    style={{ animation: popAnim }}
+                  />
+                </div>
+                {leaping && (
+                  <img
+                    key={`leap-l-${bounceCount}`}
+                    src={previousResponderMascot.image}
+                    alt=""
+                    aria-hidden="true"
+                    className="responder-mascot-leap"
+                  />
+                )}
+              </div>
+
+              <ResponderActionsRow
+                lang={lang}
+                hand={responderHand}
+                hasCard={Boolean(activeCard)}
+                unlimitedActions={unlimitedActions}
+                busy={busy}
+                compact
+                onBurn={handleBurnCard}
+                onReverse={handleReverseCard}
+              />
+
+              {gameMode === 'board' && !activeCard ? (
                 <button
                   id="roll-dice-btn"
                   type="button"
-                  className="primary-cta dice-primary-cta"
-                  disabled={isRolling}
+                  className="responder-done-btn is-compact"
+                  disabled={busy}
                   onClick={handleRollDice}
                 >
-                  <span className={`dice-svg-wrap ${isRolling ? 'rolling' : ''}`}>
-                    <WoodenDiceIcon value={diceValue || 1} size={24} />
-                  </span>
-                  <span>
-                    {isRolling
-                      ? uiText(lang, '擲骰中…', 'Rolling…')
-                      : uiText(lang, '擲骰行棋', 'Roll Dice')}
-                  </span>
+                  {uiText(lang, '擲骰', 'Roll')}
+                </button>
+              ) : (
+                <button
+                  id="next-turn-btn"
+                  type="button"
+                  className={`responder-done-btn is-compact ${
+                    !activeCard ? 'is-unavailable' : ''
+                  }`}
+                  disabled={busy || !activeCard}
+                  onClick={handleNextTurn}
+                >
+                  {uiText(
+                    lang,
+                    `${activeResponder?.name || ''}答完`,
+                    `${activeResponder?.name || ''} Done`
+                  )}
                 </button>
               )}
             </div>
           </main>
         )}
 
-        {/* === PORTRAIT MODE: FULL-SCREEN CARD STAGE (Pure Cards OR Board Card Overlay) === */}
-        {isPortraitCardView && (
-          <main className="app-stage card-mode-stage">
-            {gameMode === 'cards' && (
-              <LevelBar
-                lang={lang}
-                isProgressive={false}
-                activeLevel={activeLevel}
-                levelFilter={levelFilter}
-                onSelectLevelFilter={handleSelectFreeLevel}
-                warmthPoints={warmthPoints}
-                onStokeFire={handleManualStoke}
-              />
-            )}
-
-            <section className="turn-pill-row compact" aria-label="Current player">
-              <img
-                src={currentMascot.image}
-                alt={currentPlayer.name}
-                className="turn-avatar small"
-              />
-              <div className="turn-text">
-                <span className="turn-name" id="current-player-name">
-                  {currentPlayer.name}
-                </span>
-              </div>
-              <div className="turn-roster-dots" aria-hidden="true">
-                {players.map((p, idx) => (
-                  <img
-                    key={p.id}
-                    src={getMascotById(p.mascotId).image}
-                    alt=""
-                    className={`mini-roster-avatar ${idx === currentPlayerIndex ? 'active' : ''}`}
-                  />
-                ))}
-              </div>
-              <button
-                id="ingame-custom-btn"
-                type="button"
-                className="icon-btn icon-only"
-                onClick={() => setShowCustomModal(true)}
-                aria-label={uiText(lang, '牌庫', 'Deck')}
-              >
-                <SlidersHorizontal size={14} />
-              </button>
-            </section>
-
-            <CardStage
-              lang={lang}
-              activeCard={activeCard}
-              cardKind={cardKind}
-              isFlipped={isFlipped}
-              isSwapping={isSwapping}
-              onFlip={handleCardBackTap}
-              digDeeperPrompt={digDeeperPrompt}
-              reversedToPlayer={reversedToPlayer}
-              turnNumber={turnNumber}
-              specialNote={specialNote}
-              canDrawDirectly={gameMode === 'cards' || turnRolled}
-            />
-
-            <div className="card-bottom-dock">
-              <ActionBar
-                lang={lang}
-                isFlipped={isFlipped}
-                cardKind={cardKind}
-                unlimitedActions={unlimitedActions}
-                actionCounts={actionCounts}
-                onPass={handlePassCard}
-                onDigDeeper={handleDigDeeper}
-                onReverse={handleReverseCard}
-                onReaction={handleTriggerReaction}
-              />
-
-              <button
-                id="next-turn-btn"
-                type="button"
-                className="primary-cta compact-cta"
-                onClick={isFlipped ? handleNextTurn : handleCardBackTap}
-              >
-                <span>
-                  {!isFlipped
-                    ? uiText(lang, '翻開卡牌', 'Flip Card')
-                    : gameMode === 'board'
-                      ? uiText(lang, '下一位玩家', 'Next Camper')
-                      : uiText(lang, '下一張卡', 'Next Card')}
-                </span>
-                <ArrowRight size={18} />
-              </button>
-            </div>
-          </main>
+        {/* === SETTINGS SHEET (NEW - PLAN.md §4.5) === */}
+        {openSheet === 'settings' && (
+          <SettingsSheet
+            lang={lang}
+            gameMode={gameMode}
+            progressionMode={progressionMode}
+            levelFilter={levelFilter}
+            soundOn={soundOn}
+            isPhysicalLandscape={isPhysicalLandscape}
+            forceLandscape={forceLandscape}
+            isOffline={isOffline}
+            swReady={swReady}
+            onSelectMode={handleSelectMode}
+            onSelectDepth={handleSelectDepth}
+            onSelectLang={handleSelectLang}
+            onSelectSound={(nextOn) => setSoundOn(nextOn)}
+            onSelectOrientation={(nextLandscape) => {
+              soundEngine.playHop();
+              setForceLandscape(nextLandscape);
+            }}
+            onClose={() => setOpenSheet(null)}
+          />
         )}
 
-        {/* === LANDSCAPE TABLETOP MODE: LEFT WOODEN BOARD + RIGHT HEIRLOOM CARD + STICKER RAIL === */}
-        {screen === 'play' && isLandscape && gameMode === 'board' && (
-          <main className="landscape-tabletop is-board-tabletop">
-            <div className="landscape-board-col">
-              <BoardRing
-                tiles={boardTiles}
-                players={players}
-                currentPlayerIndex={currentPlayerIndex}
-                activeLevel={activeLevel}
-                hoppingPlayerId={hoppingPlayerId}
-                lang={lang}
-              />
-            </div>
-
-            <div className="landscape-card-col">
-              <section className="turn-pill-row compact" aria-label="Current player">
-                <img
-                  src={currentMascot.image}
-                  alt={currentPlayer.name}
-                  className="turn-avatar small"
-                />
-                <div className="turn-text">
-                  <span className="turn-name" id="current-player-name">
-                    {currentPlayer.name}
-                  </span>
-                </div>
-                <div className="turn-roster-dots" aria-hidden="true">
-                  {players.map((p, idx) => (
-                    <img
-                      key={p.id}
-                      src={getMascotById(p.mascotId).image}
-                      alt=""
-                      className={`mini-roster-avatar ${idx === currentPlayerIndex ? 'active' : ''}`}
-                    />
-                  ))}
-                </div>
-                <button
-                  id="ingame-custom-btn"
-                  type="button"
-                  className="icon-btn icon-only tiny"
-                  onClick={() => setShowCustomModal(true)}
-                  aria-label={uiText(lang, '牌庫', 'Deck')}
-                >
-                  <SlidersHorizontal size={13} />
-                </button>
-              </section>
-
-              <CardStage
-                lang={lang}
-                activeCard={activeCard}
-                cardKind={cardKind}
-                isFlipped={isFlipped}
-                isSwapping={isSwapping}
-                onFlip={handleCardBackTap}
-                digDeeperPrompt={digDeeperPrompt}
-                reversedToPlayer={reversedToPlayer}
-                turnNumber={turnNumber}
-                specialNote={specialNote}
-                canDrawDirectly={turnRolled}
-              />
-
-              <div className="landscape-action-row">
-                <FunctionActionsRow
-                  lang={lang}
-                  isFlipped={isFlipped}
-                  cardKind={cardKind}
-                  unlimitedActions={false}
-                  actionCounts={actionCounts}
-                  onPass={handlePassCard}
-                  onDigDeeper={handleDigDeeper}
-                  onReverse={handleReverseCard}
-                  compact
-                />
-
-                {!turnRolled ? (
-                  <button
-                    id="roll-dice-btn"
-                    type="button"
-                    className="primary-cta landscape-cta"
-                    disabled={isRolling}
-                    onClick={handleRollDice}
-                  >
-                    <span className={`dice-svg-wrap ${isRolling ? 'rolling' : ''}`}>
-                      <WoodenDiceIcon value={diceValue || 1} size={20} />
-                    </span>
-                    <span>
-                      {isRolling ? uiText(lang, '擲骰中', 'Rolling') : uiText(lang, '擲骰', 'Roll')}
-                    </span>
-                  </button>
-                ) : (
-                  <button
-                    id="next-turn-btn"
-                    type="button"
-                    className="primary-cta landscape-cta"
-                    onClick={handleNextTurn}
-                  >
-                    <span>{uiText(lang, '下一位', 'Next')}</span>
-                    <ArrowRight size={16} />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <ReactionStickerDock lang={lang} onReaction={handleTriggerReaction} vertical />
-          </main>
+        {/* === PLAYERS & 50-AVATAR PICKER SHEET (Paper Style) === */}
+        {openSheet === 'players' && (
+          <PlayersSheet
+            lang={lang}
+            players={players}
+            onChangePlayerCount={handleChangePlayerCount}
+            onUpdatePlayerName={handleUpdatePlayerName}
+            onSelectPlayerMascot={handleSelectPlayerMascot}
+            onClose={() => setOpenSheet(null)}
+          />
         )}
 
-        {/* === LANDSCAPE TABLETOP MODE: PURE CARDS (LEFT LEVEL RAIL + WIDE CARD + RIGHT STICKER RAIL) === */}
-        {screen === 'play' && isLandscape && gameMode === 'cards' && (
-          <main className="landscape-tabletop is-cards-tabletop">
-            <LevelBar
-              lang={lang}
-              variant="rail"
-              isProgressive={false}
-              activeLevel={activeLevel}
-              levelFilter={levelFilter}
-              onSelectLevelFilter={handleSelectFreeLevel}
-              warmthPoints={warmthPoints}
-              onStokeFire={handleManualStoke}
-            />
-
-            <div className="landscape-card-col">
-              <CardStage
-                lang={lang}
-                activeCard={activeCard}
-                cardKind={cardKind}
-                isFlipped={isFlipped}
-                isSwapping={isSwapping}
-                onFlip={handleCardBackTap}
-                digDeeperPrompt={digDeeperPrompt}
-                reversedToPlayer={reversedToPlayer}
-                turnNumber={turnNumber}
-                specialNote={specialNote}
-                canDrawDirectly
-              />
-
-              <div className="landscape-action-row">
-                <FunctionActionsRow
-                  lang={lang}
-                  isFlipped={isFlipped}
-                  cardKind={cardKind}
-                  unlimitedActions
-                  actionCounts={actionCounts}
-                  onPass={handlePassCard}
-                  onDigDeeper={handleDigDeeper}
-                  onReverse={handleReverseCard}
-                  compact
-                />
-
-                <button
-                  id="next-turn-btn"
-                  type="button"
-                  className="primary-cta landscape-cta"
-                  onClick={isFlipped ? handleNextTurn : handleCardBackTap}
-                >
-                  <span>
-                    {!isFlipped
-                      ? uiText(lang, '翻牌', 'Flip')
-                      : uiText(lang, '下一張', 'Next')}
-                  </span>
-                  <ArrowRight size={16} />
-                </button>
-              </div>
-            </div>
-
-            <ReactionStickerDock lang={lang} onReaction={handleTriggerReaction} vertical />
-          </main>
-        )}
-
-        {/* Reverse Target Picker Sheet */}
-        {showReversePicker && (
+        {/* === TOPIC PACKS SHEET (Paper Style + Custom Cards Button at Bottom) === */}
+        {openSheet === 'packs' && (
           <div
-            className="modal-backdrop"
-            onClick={() => setShowReversePicker(false)}
+            className="paper-sheet-backdrop"
             role="dialog"
             aria-modal="true"
+            aria-labelledby="packs-sheet-title"
           >
-            <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-              <div className="sheet-handle" />
-              <div className="modal-header">
-                <h2 className="modal-title">
+            <button
+              type="button"
+              className="paper-sheet-scrim"
+              aria-label={uiText(lang, '關閉話題包', 'Close topic packs')}
+              onClick={() => setOpenSheet(null)}
+            />
+            <div className="paper-sheet">
+              <div className="paper-sheet-head">
+                <h2 id="packs-sheet-title" className="paper-sheet-title">
+                  {uiText(lang, '揀選話題包', 'Topic Packs')}
+                </h2>
+                <button
+                  type="button"
+                  className="paper-sheet-close"
+                  onClick={() => setOpenSheet(null)}
+                  aria-label={uiText(lang, '關閉', 'Close')}
+                >
+                  <CloseIcon />
+                </button>
+              </div>
+
+              <div className="paper-sheet-scroll">
+                <div className="paper-pack-grid">
+                  {TOPIC_PACKS.map((pack) => {
+                    const isSelected = selectedPacks.includes(pack.id);
+                    const eligibleInPack = getEligibleCards({
+                      selectedPacks: [pack.id],
+                      playerCount: players.length,
+                      levelFilter: 'all',
+                      customCards: [],
+                    }).length;
+
+                    return (
+                      <button
+                        key={pack.id}
+                        id={`pack-${pack.id}`}
+                        type="button"
+                        className={`paper-pack-btn ${isSelected ? 'is-selected' : ''}`}
+                        onClick={() => handleTogglePack(pack.id)}
+                      >
+                        <span className="paper-pack-name">
+                          {uiText(lang, pack.nameZh, pack.nameEn)}
+                        </span>
+                        <span className="paper-pack-meta">
+                          {isSelected ? uiText(lang, '已選 · ', 'Selected · ') : ''}
+                          {eligibleInPack} {uiText(lang, '張卡', 'cards')}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="paper-sheet-footer-stack">
+                <button
+                  id="open-custom-cards-btn"
+                  type="button"
+                  className="paper-sheet-secondary"
+                  onClick={() => setOpenSheet('custom')}
+                >
+                  {uiText(
+                    lang,
+                    `自訂卡（已有 ${customCards.length} 張）`,
+                    `Custom Cards (${customCards.length})`
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="paper-sheet-primary"
+                  onClick={() => setOpenSheet(null)}
+                >
+                  {uiText(
+                    lang,
+                    `已選 ${
+                      getEligibleCards({
+                        selectedPacks,
+                        playerCount: players.length,
+                        levelFilter: 'all',
+                        customCards,
+                      }).length
+                    } 張卡 · 完成`,
+                    `Done (${
+                      getEligibleCards({
+                        selectedPacks,
+                        playerCount: players.length,
+                        levelFilter: 'all',
+                        customCards,
+                      }).length
+                    } Cards)`
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* === REVERSE TARGET PICKER SHEET (Paper Style) === */}
+        {openSheet === 'reverse' && (
+          <div
+            className="paper-sheet-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="reverse-sheet-title"
+          >
+            <button
+              type="button"
+              className="paper-sheet-scrim"
+              aria-label={uiText(lang, '取消反彈', 'Cancel bounce')}
+              onClick={() => setOpenSheet(null)}
+            />
+            <div className="paper-sheet">
+              <div className="paper-sheet-head">
+                <h2 id="reverse-sheet-title" className="paper-sheet-title">
                   {uiText(lang, '反彈俾邊位？', 'Bounce to who?')}
                 </h2>
                 <button
                   type="button"
-                  className="icon-btn icon-only"
-                  onClick={() => setShowReversePicker(false)}
+                  className="paper-sheet-close"
+                  onClick={() => setOpenSheet(null)}
+                  aria-label={uiText(lang, '關閉', 'Close')}
                 >
-                  <X size={16} />
+                  <CloseIcon />
                 </button>
               </div>
-              <div className="target-grid">
-                {players
-                  .filter((p) => p.id !== activeResponderId)
-                  .map((p) => {
-                    const m = getMascotById(p.mascotId);
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        className="target-btn"
-                        onClick={() => applyReverseTarget(p)}
-                      >
-                        <img src={m.image} alt={p.name} />
-                        <span style={{ fontWeight: 700, fontSize: 14 }}>{p.name}</span>
-                      </button>
-                    );
-                  })}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* === FULL-BLEED PLAYERS & MASCOTS SHEET === */}
-        {openLobbySheet === 'players' && (
-          <div
-            className="modal-backdrop"
-            onClick={() => setOpenLobbySheet(null)}
-            role="dialog"
-            aria-modal="true"
-          >
-            <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-              <div className="sheet-handle" />
-              <div className="modal-header">
-                <h2 className="modal-title">{uiText(lang, '玩家與公仔', 'Campers')}</h2>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <div className="stepper">
-                    <button
-                      id="player-minus-btn"
-                      type="button"
-                      className="stepper-btn"
-                      disabled={players.length <= 2}
-                      onClick={() => handleChangePlayerCount(players.length - 1)}
-                      aria-label="Decrease players"
-                    >
-                      <Minus size={14} />
-                    </button>
-                    <span className="stepper-val" id="player-count-display">
-                      {players.length} {lang === 'en' ? 'P' : '人'}
-                    </span>
-                    <button
-                      id="player-plus-btn"
-                      type="button"
-                      className="stepper-btn"
-                      disabled={players.length >= 8}
-                      onClick={() => handleChangePlayerCount(players.length + 1)}
-                      aria-label="Increase players"
-                    >
-                      <Plus size={14} />
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    className="icon-btn icon-only"
-                    onClick={() => setOpenLobbySheet(null)}
-                    aria-label="Close"
-                  >
-                    <X size={16} />
-                  </button>
+              <div className="paper-sheet-scroll">
+                <div className="paper-target-grid">
+                  {players
+                    .filter((p) => p.id !== activeResponderId)
+                    .map((p) => {
+                      const m = getMascotById(p.mascotId);
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          className="paper-target-btn"
+                          onClick={() => applyReverseTarget(p)}
+                        >
+                          <img src={m.image} alt={p.name} />
+                          <span>{p.name}</span>
+                        </button>
+                      );
+                    })}
                 </div>
               </div>
-
-              <div className="smart-filter-pill" id="player-filter-banner">
-                <ShieldCheck size={14} style={{ flexShrink: 0 }} />
-                <span>
-                  {players.length === 2
-                    ? uiText(lang, '2人模式：自動隱藏多人指人卡', '2P Mode: Group cards hidden')
-                    : uiText(
-                        lang,
-                        `${players.length}人模式：已解鎖多人挑戰卡`,
-                        `${players.length}P Mode: Group cards unlocked`
-                      )}
-                </span>
-              </div>
-
-              <div className="mascot-grid">
-                {players.map((player, idx) => {
-                  const mascot = getMascotById(player.mascotId);
-                  return (
-                    <div className="mascot-card" key={player.id}>
-                      <button
-                        type="button"
-                        className="mascot-avatar-btn"
-                        onClick={() => handleCyclePlayerMascot(player.id)}
-                        title={uiText(lang, '按公仔換造型', 'Tap to swap')}
-                      >
-                        <img src={mascot.image} alt={mascot.nameEn} />
-                      </button>
-                      <input
-                        type="text"
-                        className="mascot-name-input"
-                        value={player.name}
-                        maxLength={10}
-                        onChange={(e) => handleUpdatePlayerName(player.id, e.target.value)}
-                        placeholder={`P${idx + 1}`}
-                        aria-label={`Player ${idx + 1} name`}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-
-              <button
-                type="button"
-                className="primary-cta"
-                onClick={() => setOpenLobbySheet(null)}
-              >
-                {uiText(lang, '完成', 'Done')}
-              </button>
             </div>
           </div>
         )}
 
-        {/* === FULL-BLEED TOPIC PACKS GALLERY SHEET === */}
-        {openLobbySheet === 'packs' && (
-          <div
-            className="modal-backdrop"
-            onClick={() => setOpenLobbySheet(null)}
-            role="dialog"
-            aria-modal="true"
-          >
-            <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-              <div className="sheet-handle" />
-              <div className="modal-header">
-                <h2 className="modal-title">{uiText(lang, '揀選話題包', 'Topic Packs')}</h2>
-                <button
-                  type="button"
-                  className="icon-btn icon-only"
-                  onClick={() => setOpenLobbySheet(null)}
-                  aria-label="Close"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              <div className="pack-art-grid">
-                {TOPIC_PACKS.map((pack) => {
-                  const isSelected = selectedPacks.includes(pack.id);
-                  const eligibleInPack = getEligibleCards({
-                    selectedPacks: [pack.id],
-                    playerCount: players.length,
-                    levelFilter: 'all',
-                    customCards: [],
-                  }).length;
-
-                  return (
-                    <button
-                      key={pack.id}
-                      id={`pack-${pack.id}`}
-                      type="button"
-                      className={`pack-art-card ${isSelected ? 'selected' : ''}`}
-                      onClick={() => handleTogglePack(pack.id)}
-                    >
-                      <img src={pack.art} alt={pack.nameEn} className="pack-art-img" />
-                      <div className="art-choice-scrim" />
-                      <span className="pack-art-count">{eligibleInPack}</span>
-                      {isSelected && (
-                        <span className="art-check-dot" aria-hidden="true">
-                          <Check size={12} strokeWidth={3} />
-                        </span>
-                      )}
-                      <span className="pack-art-title">
-                        {uiText(lang, pack.nameZh, pack.nameEn)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <button
-                type="button"
-                className="primary-cta"
-                onClick={() => setOpenLobbySheet(null)}
-              >
-                {uiText(
-                  lang,
-                  `已選 ${
-                    getEligibleCards({
-                      selectedPacks,
-                      playerCount: players.length,
-                      levelFilter: 'all',
-                      customCards,
-                    }).length
-                  } 張卡 · 完成`,
-                  `Done (${
-                    getEligibleCards({
-                      selectedPacks,
-                      playerCount: players.length,
-                      levelFilter: 'all',
-                      customCards,
-                    }).length
-                  } Cards)`
-                )}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Custom Cards Modal */}
-        {showCustomModal && (
+        {/* === CUSTOM CARDS MODAL (Paper Style) === */}
+        {openSheet === 'custom' && (
           <CustomCardModal
             lang={lang}
             customCards={customCards}
             onAddCustomCard={handleAddCustomCard}
             onDeleteCustomCard={handleDeleteCustomCard}
             onResetSeenHistory={handleResetSeenHistory}
-            onClose={() => setShowCustomModal(false)}
+            onClose={() => setOpenSheet(null)}
           />
         )}
       </div>

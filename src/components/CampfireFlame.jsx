@@ -1,80 +1,77 @@
 import React from 'react';
 
 /**
- * Animated cozy SVG campfire whose glow & flame intensity grow with conversation depth!
+ * Three-Layer Paper-Cut Campfire (剪紙三層火 + 交叉柴堆)
+ * Exact SVG paths & layered flicker animation from docs/redesign-a/prototype.html.
  */
-export default function CampfireFlame({ level = 1, compact = false }) {
-  const scale = 0.88 + level * 0.06;
-  const outerColor = level >= 4 ? '#f2a44c' : '#e66c32';
-  const innerColor = level >= 4 ? '#fff2be' : '#ffd26f';
+export default function CampfireFlame({
+  scale = 1,
+  width = 136,
+  height = 170,
+  className = '',
+  style = undefined,
+  fireTransition = 'transform 1s cubic-bezier(.2,1.7,.4,1)',
+}) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 120 150"
+      width={width}
+      height={height}
+      className={`paper-fire-svg ${className}`.trim()}
+      style={style}
+    >
+      <path
+        d="M18 138l84-20 4 12-84 18zM102 138L18 118l-4 12 84 18z"
+        fill="#8A4B2C"
+      />
+      <g
+        style={{
+          transformOrigin: '60px 132px',
+          transform: `scale(${scale})`,
+          transition: fireTransition,
+        }}
+      >
+        <path
+          d="M60 4C68 34 104 54 100 94c-3 26-20 38-40 38S22 120 20 94C18 68 40 58 40 30c10 6 14 14 14 22C60 40 62 22 60 4z"
+          fill="#E4502F"
+          className="paper-flame-outer"
+        />
+        <path
+          d="M62 42c4 18 24 30 22 56-2 20-12 32-24 32s-24-12-25-30c0-18 14-24 15-40 6 4 8 8 8 14 4-8 5-18 4-32z"
+          fill="#FF9A2E"
+          className="paper-flame-mid"
+        />
+        <path
+          d="M60 78c4 12 12 18 11 32-1 12-6 20-12 20s-12-8-12-18c0-12 10-18 13-34z"
+          fill="#FFE9A8"
+          className="paper-flame-core"
+        />
+      </g>
+    </svg>
+  );
+}
 
+/**
+ * Dual concentric solid-opacity campfire warm halo rings (zero blur)
+ */
+export function CampfireGlow({
+  scale = 1,
+  className = '',
+  style = undefined,
+  variant = 'lobby',
+}) {
   return (
     <div
-      className={`campfire-svg-wrap ${compact ? 'compact' : ''}`}
       aria-hidden="true"
+      className={`paper-fire-glow is-${variant} ${className}`.trim()}
+      style={{
+        transform: `scale(${scale})`,
+        ...style,
+      }}
     >
-      <svg viewBox="0 0 100 100" width="100%" height="100%">
-        <defs>
-          <radialGradient id="fireHalo" cx="50%" cy="62%" r="50%">
-            <stop offset="0%" stopColor="#ffbe63" stopOpacity="0.52" />
-            <stop offset="60%" stopColor="#e3773b" stopOpacity="0.16" />
-            <stop offset="100%" stopColor="#e3773b" stopOpacity="0" />
-          </radialGradient>
-        </defs>
-
-        {/* Warm ambient halo */}
-        <circle cx="50" cy="60" r="44" fill="url(#fireHalo)" />
-
-        {/* Cozy stone ring */}
-        <ellipse cx="24" cy="84" rx="8" ry="4.5" fill="#595047" />
-        <ellipse cx="76" cy="84" rx="8" ry="4.5" fill="#4f473f" />
-        <ellipse cx="38" cy="88" rx="9" ry="4.5" fill="#685d52" />
-        <ellipse cx="62" cy="88" rx="9" ry="4.5" fill="#5b5248" />
-        <ellipse cx="50" cy="90" rx="8.5" ry="4.2" fill="#74675a" />
-
-        {/* Crossed firewood logs */}
-        <g transform="translate(0, 2)">
-          <rect
-            x="24"
-            y="72"
-            width="52"
-            height="10"
-            rx="5"
-            fill="#6b4128"
-            transform="rotate(-14 50 77)"
-          />
-          <rect
-            x="24"
-            y="72"
-            width="52"
-            height="10"
-            rx="5"
-            fill="#835032"
-            transform="rotate(15 50 77)"
-          />
-          <circle cx="27" cy="72" r="4" fill="#a86f49" />
-          <circle cx="73" cy="72" r="4" fill="#9a633f" />
-        </g>
-
-        {/* Layered dancing flames */}
-        <g transform={`translate(50 74) scale(${scale}) translate(-50 -74)`}>
-          <path
-            className="campfire-flame-outer"
-            d="M50 18 C61 33 73 45 71 61 C69 73 60 79 50 79 C39 79 30 73 29 61 C27 47 39 34 45 27 C45 33 48 35 50 18 Z"
-            fill={outerColor}
-          />
-          <path
-            className="campfire-flame-inner"
-            d="M50 32 C58 43 64 52 62 63 C60 72 55 76 50 76 C44 76 39 71 38 63 C37 53 43 43 50 32 Z"
-            fill="#f5a342"
-          />
-          <path
-            className="campfire-flame-inner"
-            d="M50 47 C55 54 57 60 56 67 C55 72 52 74 50 74 C47 74 44 71 44 66 C43 60 46 53 50 47 Z"
-            fill={innerColor}
-          />
-        </g>
-      </svg>
+      <div className="paper-fire-glow-outer" />
+      <div className="paper-fire-glow-inner" />
     </div>
   );
 }
