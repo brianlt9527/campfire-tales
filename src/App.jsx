@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MASCOTS, getMascotById } from './data/mascots';
+import { MASCOTS, MAX_PLAYERS, MIN_PLAYERS, getMascotById } from './data/mascots';
 import { TOPIC_PACKS, getLevelMeta, uiText } from './data/packs';
 import {
   clearSeenHistory,
@@ -20,6 +20,7 @@ import {
 import AmbientSky from './components/AmbientSky';
 import SetupScreen from './components/SetupScreen';
 import SettingsSheet from './components/SettingsSheet';
+import PlayersSheet from './components/PlayersSheet';
 import BoardRing from './components/BoardRing';
 import CardStage from './components/CardStage';
 import { OthersDigRow, ResponderActionsRow } from './components/ActionBar';
@@ -28,6 +29,15 @@ import { BackArrowIcon, CloseIcon, SettingsIcon } from './components/TileGlyph';
 
 function makeHand() {
   return { pass: 1, dig: 2, reverse: 1 };
+}
+
+function shufflePlayers(list) {
+  const arr = [...list];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
 }
 
 function makeDefaultPlayers(count = 4) {
@@ -269,7 +279,7 @@ export default function App() {
   };
 
   const handleChangePlayerCount = (nextCount) => {
-    const clamped = Math.min(8, Math.max(2, nextCount));
+    const clamped = Math.min(MAX_PLAYERS, Math.max(MIN_PLAYERS, nextCount));
     setPlayers((prev) => {
       if (clamped === prev.length) return prev;
       if (clamped < prev.length) return prev.slice(0, clamped);
@@ -295,14 +305,27 @@ export default function App() {
     setPlayers((prev) => prev.map((p) => (p.id === playerId ? { ...p, name } : p)));
   };
 
-  const handleCyclePlayerMascot = (playerId) => {
+  const handleSelectPlayerMascot = (playerId, nextMascotId) => {
     soundEngine.playHop();
+    const nextMascot = getMascotById(nextMascotId);
     setPlayers((prev) =>
       prev.map((p) => {
         if (p.id !== playerId) return p;
-        const currIdx = MASCOTS.findIndex((m) => m.id === p.mascotId);
-        const nextMascot = MASCOTS[(currIdx + 1) % MASCOTS.length];
-        return { ...p, mascotId: nextMascot.id };
+        const prevMascot = getMascotById(p.mascotId);
+        const trimmed = p.name.trim();
+        const isDefaultName =
+          !trimmed ||
+          trimmed === prevMascot.defaultPlayerZh ||
+          trimmed === prevMascot.defaultPlayerEn;
+        return {
+          ...p,
+          mascotId: nextMascot.id,
+          name: isDefaultName
+            ? lang === 'en'
+              ? nextMascot.defaultPlayerEn
+              : nextMascot.defaultPlayerZh
+            : p.name,
+        };
       })
     );
   };
@@ -423,7 +446,7 @@ export default function App() {
     [players.length, sessionChallengeIds, pullTopicCard]
   );
 
-  // === Prepare New Game Session ===
+  // === Prepare New Game Session (auto-shuffles turn order every game!) ===
   const enterPlaySession = useCallback(
     (skipIntro = false) => {
       const sanitizedPlayers = players.map((p, idx) => ({
@@ -431,8 +454,10 @@ export default function App() {
         name: p.name.trim() || `P${idx + 1}`,
         position: 0,
         hand: makeHand(),
+        lobbySeatIndex: idx,
       }));
-      setPlayers(sanitizedPlayers);
+      const shuffledPlayers = shufflePlayers(sanitizedPlayers);
+      setPlayers(shuffledPlayers);
       setBoardTiles(generateProceduralBoard());
       setCurrentPlayerIndex(0);
       setWarmthPoints(0);
@@ -1380,114 +1405,16 @@ export default function App() {
           />
         )}
 
-        {/* === PLAYERS & ANIMALS SHEET (Paper Style) === */}
+        {/* === PLAYERS & 50-AVATAR PICKER SHEET (Paper Style) === */}
         {openSheet === 'players' && (
-          <div
-            className="paper-sheet-backdrop"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="players-sheet-title"
-          >
-            <button
-              type="button"
-              className="paper-sheet-scrim"
-              aria-label={uiText(lang, '關閉玩家設定', 'Close campers sheet')}
-              onClick={() => setOpenSheet(null)}
-            />
-            <div className="paper-sheet">
-              <div className="paper-sheet-head">
-                <h2 id="players-sheet-title" className="paper-sheet-title">
-                  {uiText(lang, '玩家與公仔', 'Campers')}
-                </h2>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <div className="paper-stepper">
-                    <button
-                      id="player-minus-btn"
-                      type="button"
-                      className="paper-stepper-btn"
-                      disabled={players.length <= 2}
-                      onClick={() => handleChangePlayerCount(players.length - 1)}
-                      aria-label={uiText(lang, '減少玩家', 'Decrease players')}
-                    >
-                      −
-                    </button>
-                    <span className="paper-stepper-val" id="player-count-display">
-                      {players.length} {lang === 'en' ? 'P' : '人'}
-                    </span>
-                    <button
-                      id="player-plus-btn"
-                      type="button"
-                      className="paper-stepper-btn"
-                      disabled={players.length >= 8}
-                      onClick={() => handleChangePlayerCount(players.length + 1)}
-                      aria-label={uiText(lang, '增加玩家', 'Increase players')}
-                    >
-                      +
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    className="paper-sheet-close"
-                    onClick={() => setOpenSheet(null)}
-                    aria-label={uiText(lang, '關閉', 'Close')}
-                  >
-                    <CloseIcon />
-                  </button>
-                </div>
-              </div>
-
-              <div className="paper-sheet-scroll">
-                <div className="paper-filter-note" id="player-filter-banner">
-                  {players.length === 2
-                    ? uiText(lang, '2 人模式：自動隱藏多人指人卡', '2P Mode: Group cards hidden')
-                    : uiText(
-                        lang,
-                        `${players.length} 人模式：已解鎖多人挑戰卡（撳公仔可換動物）`,
-                        `${players.length}P Mode: Group cards unlocked (tap icon to swap)`
-                      )}
-                </div>
-
-                <div className="paper-mascot-grid">
-                  {players.map((player, idx) => {
-                    const mascot = getMascotById(player.mascotId);
-                    return (
-                      <div className="paper-mascot-card" key={player.id}>
-                        <button
-                          type="button"
-                          className="paper-mascot-avatar-btn"
-                          onClick={() => handleCyclePlayerMascot(player.id)}
-                          aria-label={uiText(
-                            lang,
-                            `為 ${player.name} 轉動物公仔`,
-                            `Swap mascot for ${player.name}`
-                          )}
-                        >
-                          <img src={mascot.image} alt={mascot.nameEn} />
-                        </button>
-                        <input
-                          type="text"
-                          className="paper-name-input"
-                          value={player.name}
-                          maxLength={10}
-                          onChange={(e) => handleUpdatePlayerName(player.id, e.target.value)}
-                          placeholder={`P${idx + 1}`}
-                          aria-label={`Player ${idx + 1} name`}
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <button
-                type="button"
-                className="paper-sheet-primary"
-                onClick={() => setOpenSheet(null)}
-              >
-                {uiText(lang, '完成', 'Done')}
-              </button>
-            </div>
-          </div>
+          <PlayersSheet
+            lang={lang}
+            players={players}
+            onChangePlayerCount={handleChangePlayerCount}
+            onUpdatePlayerName={handleUpdatePlayerName}
+            onSelectPlayerMascot={handleSelectPlayerMascot}
+            onClose={() => setOpenSheet(null)}
+          />
         )}
 
         {/* === TOPIC PACKS SHEET (Paper Style + Custom Cards Button at Bottom) === */}

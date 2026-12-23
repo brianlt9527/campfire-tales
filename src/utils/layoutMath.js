@@ -28,6 +28,18 @@ export const PORTRAIT_SEATS_8 = [
   [202, 262, 66],
 ];
 
+export const PORTRAIT_SEATS_9 = [
+  [6, 482, 74],
+  [310, 482, 74],
+  [26, 392, 68],
+  [296, 392, 68],
+  [6, 304, 66],
+  [318, 304, 66],
+  [72, 240, 60],
+  [258, 240, 60],
+  [164, 224, 60],
+];
+
 // Landscape lobby seats (around fire on right side of 844x390 split lobby)
 export const LANDSCAPE_SEATS_6 = [
   [456, 178, 86],
@@ -47,6 +59,18 @@ export const LANDSCAPE_SEATS_8 = [
   [672, 66, 58],
   [566, 44, 54],
   [624, 44, 54],
+];
+
+export const LANDSCAPE_SEATS_9 = [
+  [456, 220, 68],
+  [720, 220, 68],
+  [442, 154, 62],
+  [740, 154, 62],
+  [464, 92, 56],
+  [724, 92, 56],
+  [520, 44, 50],
+  [674, 44, 50],
+  [597, 32, 50],
 ];
 
 export function getPortraitBoardPoint(index) {
@@ -92,15 +116,19 @@ export function getStageMetrics(frameW, frameH, isLandscape) {
  */
 export function getLobbySeats(playerCount, metrics, isLandscape) {
   const table = isLandscape
-    ? playerCount > 6
-      ? LANDSCAPE_SEATS_8
-      : LANDSCAPE_SEATS_6
-    : playerCount > 6
-      ? PORTRAIT_SEATS_8
-      : PORTRAIT_SEATS_6;
+    ? playerCount >= 9
+      ? LANDSCAPE_SEATS_9
+      : playerCount > 6
+        ? LANDSCAPE_SEATS_8
+        : LANDSCAPE_SEATS_6
+    : playerCount >= 9
+      ? PORTRAIT_SEATS_9
+      : playerCount > 6
+        ? PORTRAIT_SEATS_8
+        : PORTRAIT_SEATS_6;
 
   return Array.from({ length: playerCount }, (_, idx) => {
-    const [bx, by, bw] = table[idx];
+    const [bx, by, bw] = table[idx % table.length];
     return {
       index: idx,
       x: metrics.x(bx),

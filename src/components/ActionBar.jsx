@@ -25,31 +25,40 @@ export function OthersDigRow({
 }) {
   const others = players.filter((p) => p.id !== activeResponderId);
   const isCrowded = others.length >= 4;
+  const isTwoRowPortrait = !isLandscape && others.length >= 8;
   const isChallenge = cardKind === 'challenge';
   const rowDisabledAll = !hasCard || isChallenge || hasDigDeeper;
 
-  // Sizing: 1-3 others sit beside label; 4-7 others stack cleanly below 1-line label
+  // Sizing: 1-3 others sit beside label; 4-7 stack in 1 row; 8 others (9P) wrap cleanly 4+4 on portrait
   const avatarW = isLandscape
-    ? others.length >= 6
-      ? 36
-      : others.length >= 4
-        ? 40
-        : 44
-    : isCrowded
-      ? others.length >= 7
-        ? 44
-        : 47
-      : 58;
+    ? others.length >= 8
+      ? 33
+      : others.length >= 6
+        ? 36
+        : others.length >= 4
+          ? 40
+          : 44
+    : isTwoRowPortrait
+      ? 42
+      : isCrowded
+        ? others.length >= 7
+          ? 44
+          : 47
+        : 58;
 
   const avatarGap = isLandscape
-    ? others.length >= 6
-      ? 3
-      : 6
-    : isCrowded
-      ? others.length >= 7
-        ? 4
-        : 8
-      : 8;
+    ? others.length >= 8
+      ? 2
+      : others.length >= 6
+        ? 3
+        : 6
+    : isTwoRowPortrait
+      ? 8
+      : isCrowded
+        ? others.length >= 7
+          ? 4
+          : 8
+        : 8;
 
   return (
     <div
@@ -66,7 +75,10 @@ export function OthersDigRow({
         </b>
       </div>
 
-      <div className="others-dig-list" style={{ gap: `${avatarGap}px` }}>
+      <div
+        className={`others-dig-list ${isTwoRowPortrait ? 'is-two-row' : ''}`}
+        style={isTwoRowPortrait ? undefined : { gap: `${avatarGap}px` }}
+      >
         {others.map((p, idx) => {
           const mascot = getMascotById(p.mascotId);
           const count = p.hand?.dig ?? 0;
@@ -84,8 +96,12 @@ export function OthersDigRow({
               onClick={() => onDigByPlayer(p.id)}
               aria-label={uiText(lang, `${p.name}追問`, `${p.name} dig deeper`)}
               style={{
-                minWidth: isLandscape ? Math.max(40, avatarW) : Math.max(44, avatarW),
-                minHeight: isLandscape ? 44 : Math.max(48, avatarW + 4),
+                minWidth: isLandscape
+                  ? others.length >= 8
+                    ? 36
+                    : Math.max(40, avatarW)
+                  : Math.max(44, avatarW),
+                minHeight: isLandscape ? 42 : isTwoRowPortrait ? 44 : Math.max(48, avatarW + 4),
                 animation: entering
                   ? `pop 0.45s ${(0.18 + idx * 0.06).toFixed(2)}s cubic-bezier(.3,.8,.4,1) both`
                   : 'none',

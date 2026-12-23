@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { getMascotById } from '../data/mascots';
+import { MAX_PLAYERS, getMascotById } from '../data/mascots';
 import { TOPIC_PACKS, uiText } from '../data/packs';
 import { getEligibleCards } from '../engine/deckEngine';
 import CampfireFlame, { CampfireGlow } from './CampfireFlame';
@@ -191,7 +191,7 @@ export default function SetupScreen({
 
   const handleAddBtnClick = () => {
     if (isBusy) return;
-    if (players.length < 8) {
+    if (players.length < MAX_PLAYERS) {
       onAddPlayer();
     } else {
       onOpenPlayersSheet();
@@ -384,9 +384,9 @@ export default function SetupScreen({
               }
         }
       >
-        {players.length < 8
+        {players.length < MAX_PLAYERS
           ? uiText(lang, '加多位', '+ Camper')
-          : uiText(lang, '8 位玩家', '8 Campers')}
+          : uiText(lang, `${MAX_PLAYERS} 位玩家`, `${MAX_PLAYERS} Campers`)}
       </button>
 
       {/* One-Line Interactive Setup Sentence (PLAN.md §4.1) */}

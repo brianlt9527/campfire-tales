@@ -916,6 +916,10 @@ button:disabled {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.paper-opt-grid.cols-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 .paper-opt-grid.cols-5 {
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
@@ -994,7 +998,98 @@ button:disabled {
   color: var(--sub-ink);
 }
 
-/* Players Sheet */
+/* Players Sheet & 50-Avatar Picker */
+.paper-picker-head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.paper-picker-head-left .paper-sheet-title {
+  font-size: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.paper-cat-tab {
+  flex-direction: column;
+  gap: 1px;
+  font-size: 13px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.paper-cat-count {
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0.8;
+}
+
+.paper-avatar-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding-bottom: 4px;
+}
+
+.app-frame.is-landscape .paper-avatar-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.paper-avatar-tile {
+  position: relative;
+  min-height: 78px;
+  padding: 6px 4px 5px;
+  border-radius: 12px;
+  background: var(--paper-muted);
+  color: var(--ink);
+  box-shadow: 0 3px 0 var(--paper-edge);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+
+.paper-avatar-tile img {
+  width: 44px;
+  height: 48px;
+  object-fit: contain;
+  display: block;
+}
+
+.paper-avatar-tile-name {
+  font-size: 11.5px;
+  line-height: 1.15;
+  font-weight: 900;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.paper-avatar-tile.is-selected {
+  background: var(--paper-red);
+  color: #FFFFFF;
+  box-shadow: 0 3px 0 #9C3322;
+}
+
+.paper-avatar-tile.is-used:not(.is-selected) {
+  background: var(--cream);
+}
+
+.paper-avatar-used-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tile-loot-edge);
+}
+
 .paper-stepper {
   display: inline-flex;
   align-items: center;
@@ -1504,6 +1599,15 @@ button:disabled {
 
 .others-dig-row.is-stacked .others-dig-list {
   justify-content: center;
+}
+
+.others-dig-list.is-two-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(44px, auto));
+  justify-content: center;
+  align-items: end;
+  column-gap: 10px;
+  row-gap: 4px;
 }
 
 .other-dig-btn {

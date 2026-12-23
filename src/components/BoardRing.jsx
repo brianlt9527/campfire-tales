@@ -11,7 +11,7 @@ import { TILE_STYLES } from '../utils/tileStyles';
 import CampfireFlame, { CampfireGlow } from './CampfireFlame';
 import { TileGlyph } from './TileGlyph';
 
-// Exact overlapping multi-player offsets on a non-camp tile (from prototype.html)
+// Exact overlapping multi-player offsets on a non-camp tile (supports up to 9 players)
 const TILE_STACK_OFFSETS = [
   [0, 0, 1],
   [-25, -7, 0.82],
@@ -20,7 +20,8 @@ const TILE_STACK_OFFSETS = [
   [14, -34, 0.74],
   [-28, -52, 0.68],
   [28, -52, 0.68],
-  [0, -60, 0.68],
+  [-14, -64, 0.64],
+  [14, -64, 0.64],
 ];
 
 /**
@@ -29,7 +30,7 @@ const TILE_STACK_OFFSETS = [
  * - Positions 1..11: Pure icon circular tiles arranged on an oval (portrait & landscape)
  * - Center fire acts as Stoke button in Auto Warm-Up mode (hidden/static in Free Pick)
  * - Seamless Lobby -> Board transition: ground grows, tent & tiles pop clockwise,
- *   pawns hop from their exact Lobby seats into the Camp clearing.
+ *   pawns hop from their exact Lobby seats into the Camp clearing even after random turn shuffle.
  */
 export default function BoardRing({
   tiles,
@@ -80,8 +81,8 @@ export default function BoardRing({
   const tileBaseW = isLandscape ? 46 : 54;
   const tileIconBase = isLandscape ? 29 : 34;
 
-  // Stagger interval for Lobby -> Camp join hops (shorten for 7-8 players so total duration stays ~1.9s)
-  const joinStepSec = players.length >= 7 ? 0.055 : 0.09;
+  // Stagger interval for Lobby -> Camp join hops (shorten for 7-9 players so total duration stays ~1.9s)
+  const joinStepSec = players.length >= 9 ? 0.05 : players.length >= 7 ? 0.055 : 0.09;
 
   // Compute every player's pawn position & transition delta
   const pawnItems = players.map((player, idx) => {
@@ -97,7 +98,7 @@ export default function BoardRing({
     let z = 20;
 
     if (pos === 0) {
-      // Camp clearing formation: 1-4 in 1 row, 5-8 in 2 rows in front of tent
+      // Camp clearing formation: 1-4 in 1 row, 5-9 in 2 rows in front of tent (4 back + 5 front for 9P)
       const c = peers.length;
       const q = peers.indexOf(idx);
       const backCount = c > 4 ? Math.floor(c / 2) : 0;
@@ -106,13 +107,13 @@ export default function BoardRing({
       const col = row ? q - backCount : q;
 
       if (isLandscape) {
-        k = c > 4 ? 0.58 : 0.66;
-        const gap = c > 4 ? 30 : 34;
+        k = c >= 9 ? 0.54 : c > 4 ? 0.58 : 0.66;
+        const gap = c >= 9 ? 27 : c > 4 ? 30 : 34;
         cx = 208 + (col - (cnt - 1) / 2) * gap;
         cy = row ? 156 : 126;
       } else {
-        k = c > 4 ? 0.74 : 0.8;
-        const gap = c > 4 ? 40 : 42;
+        k = c >= 9 ? 0.68 : c > 4 ? 0.74 : 0.8;
+        const gap = c >= 9 ? 34 : c > 4 ? 40 : 42;
         cx = 195 + (col - (cnt - 1) / 2) * gap;
         cy = row ? 212 : 172;
       }
@@ -138,7 +139,7 @@ export default function BoardRing({
     const left = metrics.x(cx - basePawnW / 2);
     const top = metrics.y(cy - basePawnW * 1.083);
 
-    const seat = lobbySeats[idx] || { x: left, y: top, w };
+    const seat = lobbySeats[player.lobbySeatIndex ?? idx] || { x: left, y: top, w };
     const dx = Math.round(seat.x - left);
     const dy = Math.round(seat.y - top);
     const ds = (seat.w / Math.max(1, w)).toFixed(2);
