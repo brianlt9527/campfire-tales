@@ -39,7 +39,7 @@ export function markIdSeen(id, storageKey = SEEN_CARDS_KEY) {
   try {
     const seen = loadSeenIds(storageKey);
     if (!seen.includes(id)) {
-      const next = [...seen, id].slice(-400);
+      const next = [...seen, id].slice(-1000);
       localStorage.setItem(storageKey, JSON.stringify(next));
     }
   } catch {

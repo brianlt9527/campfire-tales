@@ -51,4 +51,23 @@ function offlinePrecachePlugin() {
 
 export default defineConfig({
   plugins: [react(), offlinePrecachePlugin()],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor',
+              test: /node_modules/,
+            },
+            {
+              name: 'deck-data',
+              test: /src\/data\/(cards|challenges)/,
+            },
+          ],
+        },
+      },
+    },
+  },
 });
+

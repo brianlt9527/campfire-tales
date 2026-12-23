@@ -1,6 +1,6 @@
 /**
- * Campfire Tales — Curated Bilingual Card Library (120+ cards)
- * Packs: classic, friends, couples, icebreaker, midnight
+ * Campfire Tales — Curated Bilingual Card Library (400 Topic Cards across 5 Packs × 4 Levels)
+ * Packs: classic (80), friends (80), couples (80), icebreaker (80), midnight (80)
  * Levels: 1 (Icebreaker) -> 2 (Warm-Up) -> 3 (Fireside Hearts) -> 4 (Deepest Soul Talk)
  * Player Filtering:
  *   - minPlayers: 2 -> eligible for 2+ players
@@ -8,7 +8,13 @@
  *   - minPlayers: 3 -> Group-only cards (strictly excluded when playing with 2 players!)
  */
 
-export const CARDS = [
+import { EXTRA_CLASSIC_CARDS } from './cardsExtraClassic.js';
+import { EXTRA_FRIENDS_CARDS } from './cardsExtraFriends.js';
+import { EXTRA_COUPLES_CARDS } from './cardsExtraCouples.js';
+import { EXTRA_ICEBREAKER_CARDS } from './cardsExtraIcebreaker.js';
+import { EXTRA_MIDNIGHT_CARDS } from './cardsExtraMidnight.js';
+
+const BASE_CARDS = [
   // =========================================================================
   // PACK 1: CLASSIC CAMPFIRE (經典營火) — Lv 1 to Lv 4
   // =========================================================================
@@ -1518,3 +1524,13 @@ export const CARDS = [
     ],
   },
 ];
+
+export const CARDS = [
+  ...BASE_CARDS,
+  ...EXTRA_CLASSIC_CARDS,
+  ...EXTRA_FRIENDS_CARDS,
+  ...EXTRA_COUPLES_CARDS,
+  ...EXTRA_ICEBREAKER_CARDS,
+  ...EXTRA_MIDNIGHT_CARDS,
+];
+
