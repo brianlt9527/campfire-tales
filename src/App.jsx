@@ -964,11 +964,15 @@ export default function App() {
       >
         <AmbientSky isLandscape={isLandscape} showMoon={showMoon} />
 
-        {/* Stationary Top-Right Settings Button (never moves during Lobby -> Board transition!) */}
+        {/* Stationary Settings Button (top-right normally; bottom-left in Landscape Board matching storyboard #20) */}
         <button
           id="open-settings-btn"
           type="button"
-          className="paper-topbar-settings"
+          className={`paper-topbar-settings ${
+            screen === 'play' && isLandscape && gameMode === 'board'
+              ? 'is-landscape-board-corner'
+              : ''
+          }`}
           onClick={(e) => {
             e.stopPropagation();
             setOpenSheet('settings');
@@ -1180,6 +1184,13 @@ export default function App() {
             className={`paper-landscape-panel ${
               gameMode === 'cards' ? 'is-pure-cards' : 'is-board-side'
             }`}
+            style={
+              gameMode === 'board'
+                ? {
+                    left: `${Math.round(metrics.x(414))}px`,
+                  }
+                : undefined
+            }
           >
             <OthersDigRow
               lang={lang}

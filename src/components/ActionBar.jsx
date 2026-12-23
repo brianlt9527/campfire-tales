@@ -28,11 +28,13 @@ export function OthersDigRow({
   const isChallenge = cardKind === 'challenge';
   const rowDisabledAll = !hasCard || isChallenge || hasDigDeeper;
 
-  // Sizing: 1-3 others sit beside label (58px portrait); 4-7 others sit below 1-line label (44-47px)
+  // Sizing: 1-3 others sit beside label; 4-7 others stack cleanly below 1-line label
   const avatarW = isLandscape
     ? others.length >= 6
-      ? 38
-      : 44
+      ? 36
+      : others.length >= 4
+        ? 40
+        : 44
     : isCrowded
       ? others.length >= 7
         ? 44
@@ -41,7 +43,7 @@ export function OthersDigRow({
 
   const avatarGap = isLandscape
     ? others.length >= 6
-      ? 4
+      ? 3
       : 6
     : isCrowded
       ? others.length >= 7
@@ -51,7 +53,7 @@ export function OthersDigRow({
 
   return (
     <div
-      className={`others-dig-row ${isCrowded && !isLandscape ? 'is-stacked' : 'is-inline'} ${
+      className={`others-dig-row ${isCrowded ? 'is-stacked' : 'is-inline'} ${
         isLandscape ? 'is-landscape' : ''
       } ${rowDisabledAll ? 'is-row-muted' : ''}`}
       role="group"

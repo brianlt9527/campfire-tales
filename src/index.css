@@ -1854,6 +1854,211 @@ button:disabled {
   }
 }
 
+/* ==========================================================================
+   Stage 5: Landscape & 90deg Rotated Tabletop Layout (PLAN.md §4.4, #20)
+   ========================================================================== */
+.paper-topbar-settings.is-landscape-board-corner {
+  top: auto;
+  right: auto;
+  left: max(14px, var(--safe-left));
+  bottom: max(14px, var(--safe-bottom));
+}
+
+.paper-play-topbar.is-landscape {
+  top: max(12px, var(--safe-top));
+  left: max(14px, var(--safe-left));
+  right: calc(max(14px, var(--safe-right)) + 56px);
+}
+
+.paper-landscape-panel {
+  position: absolute;
+  top: max(10px, var(--safe-top));
+  bottom: max(10px, var(--safe-bottom));
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+/* Board mode right-side panel (matching storyboard #20) */
+.paper-landscape-panel.is-board-side {
+  right: max(14px, var(--safe-right));
+}
+
+/* Pure Cards Landscape: centered up to 720px wide (PLAN.md §4.4) */
+.paper-landscape-panel.is-pure-cards {
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(720px, calc(100% - 136px));
+  top: max(54px, calc(var(--safe-top) + 46px));
+  bottom: max(12px, var(--safe-bottom));
+}
+
+/* Landscape OthersDigRow */
+.others-dig-row.is-landscape {
+  min-height: 46px;
+  gap: 8px;
+}
+
+.others-dig-row.is-landscape .others-dig-prompt {
+  font-size: 13px;
+  line-height: 1.2;
+  padding-bottom: 2px;
+}
+
+.others-dig-row.is-landscape .others-dig-cta {
+  font-size: 15px;
+}
+
+.others-dig-row.is-landscape.is-stacked {
+  min-height: 54px;
+  gap: 2px;
+}
+
+.others-dig-row.is-landscape.is-stacked .others-dig-cta {
+  font-size: 13px;
+}
+
+.others-dig-row.is-landscape .other-dig-badge {
+  min-width: 19px;
+  height: 19px;
+  line-height: 19px;
+  font-size: 11px;
+  padding: 0 4px;
+}
+
+/* Landscape Card Face compact padding */
+.paper-card-face.is-landscape {
+  padding: 12px 18px 14px;
+  gap: 6px;
+}
+
+.paper-card-face.is-landscape .paper-card-body {
+  gap: 7px;
+}
+
+.paper-card-face.is-landscape .paper-card-meta-top {
+  font-size: 12px;
+}
+
+.paper-card-face.is-landscape .paper-card-meta-bottom {
+  font-size: 12px;
+}
+
+.paper-card-face.is-landscape .paper-dig-fold {
+  margin: 0 -8px -4px;
+  padding: 8px 12px;
+}
+
+.paper-card-face.is-landscape .paper-dig-asker {
+  font-size: 11.5px;
+  margin-bottom: 2px;
+}
+
+.paper-card-face.is-landscape .paper-dig-text {
+  font-size: 14.5px;
+  line-height: 1.32;
+}
+
+.paper-card-face.is-landscape .paper-dig-en {
+  font-size: 11.5px;
+  margin-top: 2px;
+}
+
+/* Landscape Bottom Single Row: [Mascot] [Burn] [Reverse] [Done / Roll] */
+.landscape-bottom-row {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.responder-mascot-stage.is-compact {
+  width: 48px;
+  height: 50px;
+}
+
+.responder-mascot-stage.is-compact .responder-mascot-clip {
+  width: 48px;
+  height: 58px;
+  bottom: -2px;
+}
+
+.responder-mascot-stage.is-compact .responder-mascot-img,
+.responder-mascot-stage.is-compact .responder-mascot-leap {
+  width: 48px;
+  margin-top: 4px;
+}
+
+.responder-actions-row.is-compact {
+  display: flex;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.responder-actions-row.is-compact .responder-action-btn {
+  min-width: 78px;
+  min-height: 50px;
+  padding: 5px 10px;
+  border-radius: 12px;
+  box-shadow: 0 4px 0 var(--tile-challenge-edge);
+}
+
+.responder-actions-row.is-compact .responder-action-btn.is-reverse {
+  box-shadow: 0 4px 0 var(--tile-loot-edge);
+}
+
+.responder-actions-row.is-compact .responder-action-title {
+  font-size: 16px;
+}
+
+.responder-actions-row.is-compact .responder-action-sub {
+  font-size: 11px;
+}
+
+.responder-done-btn.is-compact {
+  min-height: 50px;
+  font-size: 18px;
+  padding: 0 12px;
+  border-radius: 12px;
+  box-shadow: 0 4px 0 var(--tile-stoke-edge);
+}
+
+/* Ultra-compact Landscape (667x375 iPhone SE horizontal) */
+@media (max-width: 710px) and (orientation: landscape) {
+  .responder-mascot-stage.is-compact {
+    width: 42px;
+    height: 46px;
+  }
+
+  .responder-mascot-stage.is-compact .responder-mascot-clip,
+  .responder-mascot-stage.is-compact .responder-mascot-img,
+  .responder-mascot-stage.is-compact .responder-mascot-leap {
+    width: 42px;
+  }
+
+  .responder-actions-row.is-compact .responder-action-btn {
+    min-width: 66px;
+    min-height: 46px;
+    padding: 4px 7px;
+  }
+
+  .responder-actions-row.is-compact .responder-action-title {
+    font-size: 14px;
+  }
+
+  .responder-actions-row.is-compact .responder-action-sub {
+    font-size: 10.5px;
+  }
+
+  .responder-done-btn.is-compact {
+    min-height: 46px;
+    font-size: 16px;
+    padding: 0 8px;
+  }
+}
+
 /* Reduced motion: disable animations & transitions cleanly without hiding UI */
 @media (prefers-reduced-motion: reduce) {
   *,
