@@ -208,8 +208,8 @@ export function generateProceduralBoard() {
     { type: 'topic', labelZh: '話題', labelEn: 'Topic' },
     { type: 'challenge', labelZh: '挑戰', labelEn: 'Challenge' },
     { type: 'challenge', labelZh: '挑戰', labelEn: 'Challenge' },
-    { type: 'loot', labelZh: '道具', labelEn: 'Loot' },
-    { type: 'loot', labelZh: '道具', labelEn: 'Loot' },
+    { type: 'loot', labelZh: '補給', labelEn: 'Supply' },
+    { type: 'loot', labelZh: '補給', labelEn: 'Supply' },
     { type: 'stoke', labelZh: '加柴', labelEn: 'Stoke' },
     { type: 'star', labelZh: '星夜', labelEn: 'Spark' },
   ];

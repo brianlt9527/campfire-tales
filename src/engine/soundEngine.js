@@ -91,6 +91,45 @@ class CampfireSoundEngine {
     this.playTone(659.25, 0.16, 'triangle', 0.065, 0.14);
   }
 
+  playMatchStrike() {
+    this.haptic([18, 25, 22]);
+    const ctx = this._ensureCtx();
+    if (!ctx) return;
+    const duration = 0.24;
+    const bufferSize = Math.floor(ctx.sampleRate * duration);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      const env = Math.sin((i / bufferSize) * Math.PI);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1900, ctx.currentTime);
+    filter.frequency.exponentialRampToValueAtTime(3600, ctx.currentTime + duration);
+    filter.Q.setValueAtTime(1.4, ctx.currentTime);
+
+    const gain = ctx.createGain();
+    const now = ctx.currentTime;
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.18, now + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + duration + 0.02);
+
+    // Tiny warm spark pop right after scratch
+    this.playTone(680, 0.07, 'triangle', 0.06, 0.14);
+    this.playTone(960, 0.09, 'sine', 0.05, 0.19);
+  }
+
   playStokeFire() {
     this.haptic([14, 30, 22]);
     // Warm pentatonic campfire chime
@@ -101,3 +140,4 @@ class CampfireSoundEngine {
 }
 
 export const soundEngine = new CampfireSoundEngine();
+
