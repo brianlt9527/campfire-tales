@@ -194,7 +194,7 @@ export default function SettingsSheet({
                         }}
                         aria-hidden="true"
                       >
-                        <TileGlyph type={type} size={22} />
+                        <TileGlyph type={type} size={18} />
                       </span>
                       <span className="paper-legend-name">
                         {uiText(lang, meta.labelZh, meta.labelEn)}

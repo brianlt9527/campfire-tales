@@ -663,6 +663,7 @@ button:disabled {
   min-height: 40px;
   padding: 0 5px;
   margin: 0 4px;
+  font-size: inherit;
   font-weight: 900;
   color: var(--gold-soft);
   border-bottom: 3px solid var(--gold-soft);
@@ -770,21 +771,21 @@ button:disabled {
   position: relative;
   z-index: 2;
   width: 100%;
-  max-height: 88%;
-  padding: 22px 20px max(22px, calc(var(--safe-bottom) + 14px));
+  max-height: 92%;
+  padding: 18px 20px max(18px, calc(var(--safe-bottom) + 12px));
   border-radius: 22px 22px 0 0;
   background: var(--paper);
   color: var(--ink);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   animation: sheet 0.35s cubic-bezier(0.2, 0.9, 0.3, 1);
 }
 
 .app-frame.is-landscape .paper-sheet {
   max-width: 540px;
   max-height: 92%;
-  padding: 16px 20px 16px;
+  padding: 14px 20px 14px;
   gap: 10px;
 }
 
@@ -798,7 +799,7 @@ button:disabled {
 
 .paper-sheet-title {
   margin: 0;
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 900;
   color: var(--ink);
   line-height: 1.15;
@@ -819,18 +820,18 @@ button:disabled {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 11px;
   padding-right: 2px;
   min-height: 0;
 }
 
 .paper-sheet-primary {
   width: 100%;
-  min-height: 56px;
+  min-height: 52px;
   border-radius: 14px;
   background: var(--ink);
   color: var(--paper);
-  font-size: 21px;
+  font-size: 20px;
   font-weight: 900;
   flex-shrink: 0;
   box-shadow: 0 4px 0 #140C0B;
@@ -838,7 +839,7 @@ button:disabled {
 
 .paper-sheet-secondary {
   width: 100%;
-  min-height: 48px;
+  min-height: 46px;
   border-radius: 12px;
   background: var(--paper-muted);
   color: var(--ink);
@@ -859,18 +860,18 @@ button:disabled {
 .paper-setting-group {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
 }
 
 .paper-setting-label {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--sub-ink);
 }
 
 .paper-opt-grid {
   display: grid;
-  gap: 8px;
+  gap: 7px;
 }
 
 .paper-opt-grid.cols-2 {
@@ -890,12 +891,12 @@ button:disabled {
 }
 
 .paper-opt-btn {
-  min-height: 46px;
+  min-height: 44px;
   padding: 0 4px;
   border-radius: 10px;
   background: var(--paper-muted);
   color: var(--ink);
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 900;
   display: flex;
   align-items: center;
@@ -911,8 +912,8 @@ button:disabled {
 .paper-legend-list {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 6px;
+  padding: 8px 10px;
   border-radius: 12px;
   background: var(--paper-muted);
 }
@@ -924,13 +925,13 @@ button:disabled {
 .paper-legend-item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 14px;
+  gap: 9px;
+  font-size: 13.5px;
 }
 
 .paper-legend-dot {
-  width: 34px;
-  height: 34px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -1803,21 +1804,35 @@ button:disabled {
   }
 
   .paper-card-face {
-    padding: 14px 18px 16px;
-    gap: 8px;
+    padding: 12px 16px 14px;
+    gap: 6px;
   }
 
   .paper-card-body {
-    gap: 8px;
+    gap: 6px;
+  }
+
+  .paper-card-question {
+    line-height: 1.32;
+  }
+
+  .paper-card-en {
+    line-height: 1.32;
   }
 
   .paper-dig-fold {
     margin: 0 -6px -4px;
-    padding: 10px 12px;
+    padding: 8px 11px;
   }
 
   .paper-dig-text {
-    font-size: 16px;
+    font-size: 15px;
+    line-height: 1.32;
+  }
+
+  .paper-dig-en {
+    font-size: 12px;
+    margin-top: 2px;
   }
 
   .responder-action-btn {

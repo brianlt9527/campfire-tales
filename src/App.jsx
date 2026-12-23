@@ -663,11 +663,7 @@ export default function App() {
       soundEngine.playReaction();
       pullTopicCard(
         currLv,
-        uiText(
-          lang,
-          `${landedPlayer.name} 攞到補給，三款卡各加 1 張`,
-          `${landedPlayer.name} got supplies (+1 to each action)`
-        ),
+        { kind: 'loot', playerId: landedPlayer.id },
         false
       );
     } else if (tile.type === 'stoke') {
@@ -682,7 +678,7 @@ export default function App() {
           : Math.min(4, Number(levelFilter) + 1);
       pullTopicCard(
         boostedLv,
-        uiText(lang, '加柴升溫，營火更旺', 'Fire stoked (+2 warmth)'),
+        { zh: '加柴升溫，營火更旺', en: 'Fire stoked (+2 warmth)' },
         false
       );
     } else if (tile.type === 'star') {
@@ -690,7 +686,7 @@ export default function App() {
       soundEngine.playDigDeeper();
       pullTopicCard(
         deeper,
-        uiText(lang, `星夜深潛 · 直入第 ${deeper} 層`, `Starlight · Dive to Lv.${deeper}`),
+        { zh: `星夜深潛 · 直入第 ${deeper} 層`, en: `Starlight · Dive to Lv.${deeper}` },
         false
       );
     } else {
@@ -948,7 +944,48 @@ export default function App() {
 
   const isPortraitCardView =
     screen === 'play' && !isLandscape && (gameMode === 'cards' || showBoardCardView);
-  const showMoon = !isPortraitCardView;
+  const showMoon = screen === 'setup' || (!isLandscape && !isPortraitCardView);
+
+  const handleSelectLang = (nextLang) => {
+    soundEngine.playHop();
+    setLang(nextLang);
+    setPlayers((prev) =>
+      prev.map((p) => {
+        const m = getMascotById(p.mascotId);
+        if (nextLang === 'en' && p.name === m.defaultPlayerZh) {
+          return { ...p, name: m.defaultPlayerEn };
+        }
+        if (nextLang !== 'en' && p.name === m.defaultPlayerEn) {
+          return { ...p, name: m.defaultPlayerZh };
+        }
+        return p;
+      })
+    );
+  };
+
+  const resolvedSpecialNote = useMemo(() => {
+    if (!specialNote) return null;
+    if (typeof specialNote === 'string') return specialNote;
+    if (specialNote.kind === 'loot') {
+      const owner = players.find((p) => p.id === specialNote.playerId);
+      const ownerName = owner?.name || '';
+      return uiText(
+        lang,
+        `${ownerName} 攞到補給，三款卡各加 1 張`,
+        `${ownerName} got supplies (+1 to each action)`
+      );
+    }
+    return uiText(lang, specialNote.zh, specialNote.en);
+  }, [specialNote, players, lang]);
+
+  const resolvedDigDeeper = useMemo(() => {
+    if (!digDeeperPrompt) return null;
+    const asker = players.find((p) => p.id === digDeeperPrompt.askerId);
+    return {
+      ...digDeeperPrompt,
+      askerName: asker?.name || digDeeperPrompt.askerName,
+    };
+  }, [digDeeperPrompt, players]);
 
   const popAnim =
     bounceCount > 0
@@ -1106,8 +1143,8 @@ export default function App() {
               activeResponderId={activeResponderId}
               cardKind={cardKind}
               hasCard={Boolean(activeCard)}
-              hasDigDeeper={Boolean(digDeeperPrompt)}
-              digAskerId={digDeeperPrompt?.askerId || null}
+              hasDigDeeper={Boolean(resolvedDigDeeper)}
+              digAskerId={resolvedDigDeeper?.askerId || null}
               unlimitedActions={unlimitedActions}
               busy={busy}
               entering={enteringPlay && gameMode === 'cards'}
@@ -1118,8 +1155,8 @@ export default function App() {
               lang={lang}
               activeCard={activeCard}
               cardKind={cardKind}
-              specialNote={specialNote}
-              digDeeperPrompt={digDeeperPrompt}
+              specialNote={resolvedSpecialNote}
+              digDeeperPrompt={resolvedDigDeeper}
               motion={cardMotion}
               motionKey={motionKey}
               bounceCount={bounceCount}
@@ -1198,8 +1235,8 @@ export default function App() {
               activeResponderId={activeResponderId}
               cardKind={cardKind}
               hasCard={Boolean(activeCard)}
-              hasDigDeeper={Boolean(digDeeperPrompt)}
-              digAskerId={digDeeperPrompt?.askerId || null}
+              hasDigDeeper={Boolean(resolvedDigDeeper)}
+              digAskerId={resolvedDigDeeper?.askerId || null}
               unlimitedActions={unlimitedActions}
               busy={busy}
               entering={enteringPlay && gameMode === 'cards'}
@@ -1211,8 +1248,8 @@ export default function App() {
               lang={lang}
               activeCard={activeCard}
               cardKind={cardKind}
-              specialNote={specialNote}
-              digDeeperPrompt={digDeeperPrompt}
+              specialNote={resolvedSpecialNote}
+              digDeeperPrompt={resolvedDigDeeper}
               motion={cardMotion}
               motionKey={motionKey}
               bounceCount={bounceCount}
@@ -1298,10 +1335,7 @@ export default function App() {
             swReady={swReady}
             onSelectMode={handleSelectMode}
             onSelectDepth={handleSelectDepth}
-            onSelectLang={(nextLang) => {
-              soundEngine.playHop();
-              setLang(nextLang);
-            }}
+            onSelectLang={handleSelectLang}
             onSelectSound={(nextOn) => setSoundOn(nextOn)}
             onSelectOrientation={(nextLandscape) => {
               soundEngine.playHop();

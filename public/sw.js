@@ -39,15 +39,27 @@ self.addEventListener('fetch', (event) => {
           caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
           return response;
         })
-        .catch(() => caches.match('/index.html'))
+        .catch(() => caches.match('/index.html', { ignoreVary: true }))
     );
     return;
   }
 
   // Static hashed assets, artwork, icons & fonts: cache-first with background refresh
   event.respondWith(
-    caches.match(request).then((cached) => {
-      const fetchPromise = fetch(request)
+    caches.match(request, { ignoreVary: true }).then((cached) => {
+      if (cached) {
+        fetch(request)
+          .then((networkResponse) => {
+            if (networkResponse && networkResponse.status === 200) {
+              const copy = networkResponse.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+            }
+          })
+          .catch(() => {});
+        return cached;
+      }
+
+      return fetch(request)
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const copy = networkResponse.clone();
@@ -55,9 +67,11 @@ self.addEventListener('fetch', (event) => {
           }
           return networkResponse;
         })
-        .catch(() => cached);
-
-      return cached || fetchPromise;
+        .catch(() =>
+          request.destination === 'style'
+            ? new Response('', { status: 200, headers: { 'Content-Type': 'text/css' } })
+            : new Response('', { status: 503, statusText: 'Offline' })
+        );
     })
   );
 });
