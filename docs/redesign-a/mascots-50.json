@@ -1,0 +1,476 @@
+{
+ "categories": [
+  {
+   "id": "pet",
+   "zh": "寵物農場",
+   "en": "Pets & Farm"
+  },
+  {
+   "id": "forest",
+   "zh": "森林",
+   "en": "Forest"
+  },
+  {
+   "id": "wild",
+   "zh": "野外",
+   "en": "Wild"
+  },
+  {
+   "id": "water",
+   "zh": "水邊",
+   "en": "Waterside"
+  }
+ ],
+ "mascots": [
+  {
+   "id": "shiba",
+   "category": "pet",
+   "nameZh": "柴柴",
+   "nameEn": "Shiba",
+   "image": "/art/animal_shiba.svg",
+   "accent": "#FFB638",
+   "isNew": false
+  },
+  {
+   "id": "cat",
+   "category": "pet",
+   "nameZh": "貓仔",
+   "nameEn": "Cat",
+   "image": "/art/animal_cat.svg",
+   "accent": "#F59A2E",
+   "isNew": false
+  },
+  {
+   "id": "bunny",
+   "category": "pet",
+   "nameZh": "兔仔",
+   "nameEn": "Bunny",
+   "image": "/art/animal_bunny.svg",
+   "accent": "#F0633F",
+   "isNew": false
+  },
+  {
+   "id": "poodle",
+   "category": "pet",
+   "nameZh": "貴婦狗",
+   "nameEn": "Poodle",
+   "image": "/art/animal_poodle.svg",
+   "accent": "#E4502F",
+   "isNew": true
+  },
+  {
+   "id": "hamster",
+   "category": "pet",
+   "nameZh": "倉鼠",
+   "nameEn": "Hamster",
+   "image": "/art/animal_hamster.svg",
+   "accent": "#5E9E58",
+   "isNew": true
+  },
+  {
+   "id": "mouse",
+   "category": "pet",
+   "nameZh": "老鼠仔",
+   "nameEn": "Mouse",
+   "image": "/art/animal_mouse.svg",
+   "accent": "#FFB638",
+   "isNew": true
+  },
+  {
+   "id": "pig",
+   "category": "pet",
+   "nameZh": "豬仔",
+   "nameEn": "Pig",
+   "image": "/art/animal_pig.svg",
+   "accent": "#5E9E58",
+   "isNew": true
+  },
+  {
+   "id": "cow",
+   "category": "pet",
+   "nameZh": "牛仔",
+   "nameEn": "Cow",
+   "image": "/art/animal_cow.svg",
+   "accent": "#FFB638",
+   "isNew": true
+  },
+  {
+   "id": "sheep",
+   "category": "pet",
+   "nameZh": "綿羊",
+   "nameEn": "Sheep",
+   "image": "/art/animal_sheep.svg",
+   "accent": "#E4502F",
+   "isNew": true
+  },
+  {
+   "id": "goat",
+   "category": "pet",
+   "nameZh": "山羊",
+   "nameEn": "Goat",
+   "image": "/art/animal_goat.svg",
+   "accent": "#1F6F78",
+   "isNew": true
+  },
+  {
+   "id": "horse",
+   "category": "pet",
+   "nameZh": "馬仔",
+   "nameEn": "Horse",
+   "image": "/art/animal_horse.svg",
+   "accent": "#FFB638",
+   "isNew": true
+  },
+  {
+   "id": "rooster",
+   "category": "pet",
+   "nameZh": "公雞",
+   "nameEn": "Rooster",
+   "image": "/art/animal_rooster.svg",
+   "accent": "#E4502F",
+   "isNew": true
+  },
+  {
+   "id": "alpaca",
+   "category": "pet",
+   "nameZh": "羊駝",
+   "nameEn": "Alpaca",
+   "image": "/art/animal_alpaca.svg",
+   "accent": "#E4502F",
+   "isNew": true
+  },
+  {
+   "id": "fox",
+   "category": "forest",
+   "nameZh": "狐狸仔",
+   "nameEn": "Fox",
+   "image": "/art/animal_fox.svg",
+   "accent": "#E4502F",
+   "isNew": false
+  },
+  {
+   "id": "owl",
+   "category": "forest",
+   "nameZh": "貓頭鷹",
+   "nameEn": "Owl",
+   "image": "/art/animal_owl.svg",
+   "accent": "#7CC4DC",
+   "isNew": false
+  },
+  {
+   "id": "bear",
+   "category": "forest",
+   "nameZh": "熊仔",
+   "nameEn": "Bear",
+   "image": "/art/animal_bear.svg",
+   "accent": "#C98F45",
+   "isNew": false
+  },
+  {
+   "id": "deer",
+   "category": "forest",
+   "nameZh": "鹿仔",
+   "nameEn": "Deer",
+   "image": "/art/animal_deer.svg",
+   "accent": "#5E9E58",
+   "isNew": true
+  },
+  {
+   "id": "raccoon",
+   "category": "forest",
+   "nameZh": "浣熊",
+   "nameEn": "Raccoon",
+   "image": "/art/animal_raccoon.svg",
+   "accent": "#FFB638",
+   "isNew": true
+  },
+  {
+   "id": "redpanda",
+   "category": "forest",
+   "nameZh": "小熊貓",
+   "nameEn": "Red Panda",
+   "image": "/art/animal_redpanda.svg",
+   "accent": "#7CC4DC",
+   "isNew": true
+  },
+  {
+   "id": "wolf",
+   "category": "forest",
+   "nameZh": "狼仔",
+   "nameEn": "Wolf",
+   "image": "/art/animal_wolf.svg",
+   "accent": "#E4502F",
+   "isNew": true
+  },
+  {
+   "id": "squirrel",
+   "category": "forest",
+   "nameZh": "松鼠",
+   "nameEn": "Squirrel",
+   "image": "/art/animal_squirrel.svg",
+   "accent": "#FFB638",
+   "isNew": true
+  },
+  {
+   "id": "hedgehog",
+   "category": "forest",
+   "nameZh": "刺蝟",
+   "nameEn": "Hedgehog",
+   "image": "/art/animal_hedgehog.svg",
+   "accent": "#E4502F",
+   "isNew": true
+  },
+  {
+   "id": "beaver",
+   "category": "forest",
+   "nameZh": "海狸",
+   "nameEn": "Beaver",
+   "image": "/art/animal_beaver.svg",
+   "accent": "#FFB638",
+   "isNew": true
+  },
+  {
+   "id": "bat",
+   "category": "forest",
+   "nameZh": "蝙蝠",
+   "nameEn": "Bat",
+   "image": "/art/animal_bat.svg",
+   "accent": "#FFB638",
+   "isNew": true
+  },
+  {
+   "id": "panda",
+   "category": "forest",
+   "nameZh": "熊貓",
+   "nameEn": "Panda",
+   "image": "/art/animal_panda.svg",
+   "accent": "#E4502F",
+   "isNew": true
+  },
+  {
+   "id": "bee",
+   "category": "forest",
+   "nameZh": "蜜蜂",
+   "nameEn": "Bee",
+   "image": "/art/animal_bee.svg",
+   "accent": "#E4502F",
+   "isNew": true
+  },
+  {
+   "id": "capybara",
+   "category": "wild",
+   "nameZh": "卡皮巴拉",
+   "nameEn": "Capybara",
+   "image": "/art/animal_capybara.svg",
+   "accent": "#6FBF95",
+   "isNew": false
+  },
+  {
+   "id": "koala",
+   "category": "wild",
+   "nameZh": "樹熊",
+   "nameEn": "Koala",
+   "image": "/art/animal_koala.svg",
+   "accent": "#5E9E58",
+   "isNew": true
+  },
+  {
+   "id": "tiger",
+   "category": "wild",
+   "nameZh": "老虎",
+   "nameEn": "Tiger",
+   "image": "/art/animal_tiger.svg",
+   "accent": "#1F6F78",
+   "isNew": true
+  },
+  {
+   "id": "lion",
+   "category": "wild",
+   "nameZh": "獅子",
+   "nameEn": "Lion",
+   "image": "/art/animal_lion.svg",
+   "accent": "#5E9E58",
+   "isNew": true
+  },
+  {
+   "id": "elephant",
+   "category": "wild",
+   "nameZh": "大笨象",
+   "nameEn": "Elephant",
+   "image": "/art/animal_elephant.svg",
+   "accent": "#FFB638",
+   "isNew": true
+  },
+  {
+   "id": "monkey",
+   "category": "wild",
+   "nameZh": "馬騮",
+   "nameEn": "Monkey",
+   "image": "/art/animal_monkey.svg",
+   "accent": "#FFB638",
+   "isNew": true
+  },
+  {
+   "id": "zebra",
+   "category": "wild",
+   "nameZh": "斑馬",
+   "nameEn": "Zebra",
+   "image": "/art/animal_zebra.svg",
+   "accent": "#E4502F",
+   "isNew": true
+  },
+  {
+   "id": "giraffe",
+   "category": "wild",
+   "nameZh": "長頸鹿",
+   "nameEn": "Giraffe",
+   "image": "/art/animal_giraffe.svg",
+   "accent": "#1F6F78",
+   "isNew": true
+  },
+  {
+   "id": "sloth",
+   "category": "wild",
+   "nameZh": "樹懶",
+   "nameEn": "Sloth",
+   "image": "/art/animal_sloth.svg",
+   "accent": "#5E9E58",
+   "isNew": true
+  },
+  {
+   "id": "hippo",
+   "category": "wild",
+   "nameZh": "河馬",
+   "nameEn": "Hippo",
+   "image": "/art/animal_hippo.svg",
+   "accent": "#FFB638",
+   "isNew": true
+  },
+  {
+   "id": "rhino",
+   "category": "wild",
+   "nameZh": "犀牛",
+   "nameEn": "Rhino",
+   "image": "/art/animal_rhino.svg",
+   "accent": "#E4502F",
+   "isNew": true
+  },
+  {
+   "id": "parrot",
+   "category": "wild",
+   "nameZh": "鸚鵡",
+   "nameEn": "Parrot",
+   "image": "/art/animal_parrot.svg",
+   "accent": "#7CC4DC",
+   "isNew": true
+  },
+  {
+   "id": "dinosaur",
+   "category": "wild",
+   "nameZh": "三角龍",
+   "nameEn": "Triceratops",
+   "image": "/art/animal_dinosaur.svg",
+   "accent": "#FFB638",
+   "isNew": true
+  },
+  {
+   "id": "frog",
+   "category": "water",
+   "nameZh": "青蛙",
+   "nameEn": "Frog",
+   "image": "/art/animal_frog.svg",
+   "accent": "#6FBF95",
+   "isNew": false
+  },
+  {
+   "id": "otter",
+   "category": "water",
+   "nameZh": "水獺",
+   "nameEn": "Otter",
+   "image": "/art/animal_otter.svg",
+   "accent": "#1F6F78",
+   "isNew": true
+  },
+  {
+   "id": "walrus",
+   "category": "water",
+   "nameZh": "海象",
+   "nameEn": "Walrus",
+   "image": "/art/animal_walrus.svg",
+   "accent": "#1F6F78",
+   "isNew": true
+  },
+  {
+   "id": "seal",
+   "category": "water",
+   "nameZh": "海豹",
+   "nameEn": "Seal",
+   "image": "/art/animal_seal.svg",
+   "accent": "#E4502F",
+   "isNew": true
+  },
+  {
+   "id": "penguin",
+   "category": "water",
+   "nameZh": "企鵝",
+   "nameEn": "Penguin",
+   "image": "/art/animal_penguin.svg",
+   "accent": "#E4502F",
+   "isNew": true
+  },
+  {
+   "id": "duck",
+   "category": "water",
+   "nameZh": "綠頭鴨",
+   "nameEn": "Duck",
+   "image": "/art/animal_duck.svg",
+   "accent": "#FFB638",
+   "isNew": true
+  },
+  {
+   "id": "flamingo",
+   "category": "water",
+   "nameZh": "紅鶴",
+   "nameEn": "Flamingo",
+   "image": "/art/animal_flamingo.svg",
+   "accent": "#1F6F78",
+   "isNew": true
+  },
+  {
+   "id": "turtle",
+   "category": "water",
+   "nameZh": "烏龜",
+   "nameEn": "Turtle",
+   "image": "/art/animal_turtle.svg",
+   "accent": "#FFB638",
+   "isNew": true
+  },
+  {
+   "id": "crocodile",
+   "category": "water",
+   "nameZh": "鱷魚",
+   "nameEn": "Crocodile",
+   "image": "/art/animal_crocodile.svg",
+   "accent": "#E4502F",
+   "isNew": true
+  },
+  {
+   "id": "octopus",
+   "category": "water",
+   "nameZh": "八爪魚",
+   "nameEn": "Octopus",
+   "image": "/art/animal_octopus.svg",
+   "accent": "#1F6F78",
+   "isNew": true
+  },
+  {
+   "id": "axolotl",
+   "category": "water",
+   "nameZh": "六角恐龍",
+   "nameEn": "Axolotl",
+   "image": "/art/animal_axolotl.svg",
+   "accent": "#1F6F78",
+   "isNew": true
+  }
+ ]
+}
