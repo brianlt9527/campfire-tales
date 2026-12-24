@@ -1,43 +1,15 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { uiText } from '../data/packs';
+import { getMascotById } from '../data/mascots';
 import CampfireFlame from './CampfireFlame';
+import LevelMark from './LevelMark';
+import { CHALLENGE_PAPER, LEVEL_PAPER } from '../utils/levelPaper';
 
-/**
- * Compute crisp adaptive question font size so even the longest 58-char Chinese
- * + 150-char English card + unfolded Dig Deeper fits cleanly on 375x667 (PLAN.md §4.3).
- */
-function getAdaptiveQuestionSize({ textLen, hasDig, isLandscape, isEnglishOnly }) {
-  if (isEnglishOnly) {
-    if (isLandscape) {
-      if (hasDig) return textLen > 105 ? 16 : 18;
-      return textLen > 110 ? 19 : textLen > 75 ? 21 : 24;
-    }
-    if (hasDig) return textLen > 110 ? 18 : textLen > 75 ? 20 : 23;
-    return textLen > 120 ? 21 : textLen > 85 ? 24 : 27;
-  }
-
-  // Chinese primary font size (min 22px in portrait per PLAN.md §4.3)
-  if (isLandscape) {
-    if (hasDig) {
-      if (textLen > 44) return 18;
-      if (textLen > 30) return 20;
-      return 22;
-    }
-    if (textLen > 48) return 20;
-    if (textLen > 34) return 22;
-    return 25;
-  }
-
-  if (hasDig) {
-    if (textLen > 42) return 22;
-    if (textLen > 28) return 24;
-    return 27;
-  }
-  if (textLen > 48) return 22;
-  if (textLen > 36) return 25;
-  if (textLen > 24) return 28;
-  return 33;
-}
+/** Largest / smallest question size; the card picks the biggest one that fits. */
+const FIT = {
+  portrait: { max: 42, min: 18 },
+  landscape: { max: 32, min: 16 },
+};
 
 /**
  * Paper-Cut Stacked Question Card (PLAN.md §4.3, §5 & prototype.html)
@@ -58,12 +30,12 @@ export default function CardStage({
   bounceCount = 0,
   isBouncing = false,
   riseOrigin = { fx: 0, fy: 0 },
-  levelLabel = '',
   currentPlayerName = '',
   isLandscape = false,
   onCardBackClick,
 }) {
   const scrollRef = useRef(null);
+  const questionRef = useRef(null);
   const [canScrollMore, setCanScrollMore] = useState(false);
 
   const checkScrollOverflow = useCallback(() => {
@@ -91,6 +63,36 @@ export default function CardStage({
       if (ro) ro.disconnect();
     };
   }, [activeCard?.id, digDeeperPrompt?.zh, lang, isLandscape, checkScrollOverflow]);
+
+  // Fill the card: use the largest question size that still fits without scrolling
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    const q = questionRef.current;
+    if (!el || !q) return undefined;
+    const fit = () => {
+      const { max, min } = FIT[isLandscape ? 'landscape' : 'portrait'];
+      const top = lang === 'en' ? max - 8 : max;
+      let size = top;
+      q.style.fontSize = `${size}px`;
+      while (size > min && (el.scrollHeight > el.clientHeight || q.scrollWidth > q.clientWidth)) {
+        size -= 1;
+        q.style.fontSize = `${size}px`;
+      }
+      checkScrollOverflow();
+    };
+    fit();
+    let ro;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(fit);
+      ro.observe(el);
+    }
+    let live = true;
+    document.fonts?.ready.then(() => live && fit());
+    return () => {
+      live = false;
+      if (ro) ro.disconnect();
+    };
+  }, [activeCard?.id, activeCard?.zh, digDeeperPrompt?.zh, lang, isLandscape, checkScrollOverflow]);
 
   // Paper-cut Card Back (Landscape Board mode before rolling dice — PLAN.md §4.4)
   if (!activeCard) {
@@ -149,35 +151,27 @@ export default function CardStage({
   const showDigEn = lang === 'both' && Boolean(digDeeperPrompt?.en) && !isLandscape;
 
   const primaryText = isEnglishOnly ? activeCard.en || activeCard.zh : activeCard.zh;
-  const qSize = getAdaptiveQuestionSize({
-    textLen: primaryText.length,
-    hasDig,
-    isLandscape,
-    isEnglishOnly,
-  });
-
   const enSubSize = isLandscape
     ? hasDig || (activeCard.en?.length || 0) > 110
       ? 12.5
       : 13.5
-    : hasDig || (activeCard.en?.length || 0) > 110
-      ? 13.5
-      : 15.5;
+    : hasDig
+      ? 13
+      : (activeCard.en?.length || 0) > 110
+        ? 13.5
+        : 15.5;
 
   // Fine text header caption (no row of pills, no #id, no pack name, no "2人專屬" per PLAN.md §4.3)
   const challengeTag = isChallenge
     ? uiText(lang, activeCard.tagZh || '小挑戰', activeCard.tagEn || 'Challenge')
     : null;
   const customTag = activeCard.isCustom ? uiText(lang, '自訂話題', 'Custom') : null;
-  const topMeta = challengeTag || specialNote || customTag || (isLandscape ? levelLabel : null);
+  const paper = isChallenge ? CHALLENGE_PAPER : LEVEL_PAPER[activeCard.level] || LEVEL_PAPER[1];
+  const markNote = specialNote || customTag;
   const bottomNote =
-    challengeTag && specialNote
-      ? specialNote
-      : isChallenge && (activeCard.tipZh || activeCard.tipEn)
+    isChallenge && (activeCard.tipZh || activeCard.tipEn)
         ? uiText(lang, activeCard.tipZh, activeCard.tipEn)
-        : !challengeTag && specialNote && customTag
-          ? customTag
-          : null;
+        : null;
 
   return (
     <div className="paper-card-slot">
@@ -195,8 +189,8 @@ export default function CardStage({
           className="paper-card-bounce-wrap"
           style={{ animation: bncAnim }}
         >
-          <div aria-hidden="true" className="paper-card-layer is-red" />
-          <div aria-hidden="true" className="paper-card-layer is-orange" />
+          <div aria-hidden="true" className="paper-card-layer is-red" style={{ background: paper.sheetA }} />
+          <div aria-hidden="true" className="paper-card-layer is-orange" style={{ background: paper.sheetB }} />
           {motion === 'burn' && (
             <div
               aria-hidden="true"
@@ -210,6 +204,7 @@ export default function CardStage({
             style={{ animation: burnAnim }}
             aria-live="polite"
           >
+            <LevelMark lang={lang} level={activeCard.level || 1} challengeTag={challengeTag} note={markNote} compact={isLandscape} />
             <div className="paper-card-scroll-wrap">
               <div
                 ref={scrollRef}
@@ -217,12 +212,10 @@ export default function CardStage({
                 onScroll={checkScrollOverflow}
               >
                 <div className="paper-card-body">
-                  {topMeta && <p className="paper-card-meta-top">{topMeta}</p>}
-
                   <h2
+                    ref={questionRef}
                     id="card-question-text"
                     className="paper-card-question"
-                    style={{ fontSize: `${qSize}px` }}
                   >
                     {primaryText}
                   </h2>
@@ -248,19 +241,22 @@ export default function CardStage({
 
             {digDeeperPrompt && (
               <div key={`dig-${digDeeperPrompt.zh}`} className="paper-dig-fold">
-                <span className="paper-dig-asker">
-                  {uiText(
-                    lang,
-                    `${digDeeperPrompt.askerName}追問`,
-                    `${digDeeperPrompt.askerName} asks`
+                <img className="paper-dig-face" src={getMascotById(digDeeperPrompt.askerMascotId).image} alt="" />
+                <div>
+                  <span className="paper-dig-asker">
+                    {uiText(
+                      lang,
+                      `${digDeeperPrompt.askerName}追問`,
+                      `${digDeeperPrompt.askerName} asks`
+                    )}
+                  </span>
+                  <p className="paper-dig-text">
+                    {lang === 'en' ? digDeeperPrompt.en : digDeeperPrompt.zh}
+                  </p>
+                  {showDigEn && (
+                    <p className="paper-dig-en">{digDeeperPrompt.en}</p>
                   )}
-                </span>
-                <p className="paper-dig-text">
-                  {lang === 'en' ? digDeeperPrompt.en : digDeeperPrompt.zh}
-                </p>
-                {showDigEn && (
-                  <p className="paper-dig-en">{digDeeperPrompt.en}</p>
-                )}
+                </div>
               </div>
             )}
           </article>

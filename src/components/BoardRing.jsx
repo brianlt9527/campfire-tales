@@ -53,7 +53,7 @@ export default function BoardRing({
   onManualStoke,
   onRoll,
   onViewCard,
-  dimmed = false,
+  cardOpen = false,
 }) {
   const s = metrics.scale;
   const activePlayer = players[currentPlayerIndex] || players[0];
@@ -204,7 +204,7 @@ export default function BoardRing({
 
   return (
     <section
-      className={`paper-board-layer ${dimmed ? 'is-dimmed' : ''}`}
+      className={`paper-board-layer ${cardOpen ? 'is-card-open' : ''}`}
       aria-label={uiText(lang, '營火棋盤', 'Campfire board')}
     >
       {/* Flat Paper-Cut Oval Ground + Dashed Track */}
@@ -470,7 +470,7 @@ export default function BoardRing({
       )}
 
       {/* Portrait Bottom Turn & Roll Bar (Landscape uses right-hand column dock!) */}
-      {!isLandscape && (
+      {!isLandscape && !cardOpen && (
         <div
           className="board-portrait-dock"
           style={{

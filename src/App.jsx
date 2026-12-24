@@ -22,8 +22,9 @@ import SetupScreen from './components/SetupScreen';
 import SettingsSheet from './components/SettingsSheet';
 import PlayersSheet from './components/PlayersSheet';
 import BoardRing from './components/BoardRing';
+import MoonAsk from './components/MoonAsk';
 import CardStage from './components/CardStage';
-import { OthersDigRow, ResponderActionsRow } from './components/ActionBar';
+import { ResponderActionsRow } from './components/ActionBar';
 import CustomCardModal from './components/CustomCardModal';
 import { BackArrowIcon, CloseIcon, SettingsIcon, UndoIcon } from './components/TileGlyph';
 
@@ -257,18 +258,10 @@ export default function App() {
   );
 
   const activeLevel = useMemo(() => {
-    if (screen === 'play' && activeCard?.level && (showBoardCardView || gameMode === 'cards' || isLandscape)) {
-      return activeCard.level;
-    }
     if (isProgressive) return warmthToLevel(warmthPoints);
     if (selectedLevels.length >= 4) return 2;
     return selectedLevels[0] || 1;
   }, [
-    screen,
-    activeCard,
-    showBoardCardView,
-    gameMode,
-    isLandscape,
     isProgressive,
     warmthPoints,
     selectedLevels,
@@ -777,7 +770,7 @@ export default function App() {
       : getPortraitBoardPoint(finalPos);
     const origin = isLandscape
       ? { fx: Math.round((tx - 632) * metrics.scale), fy: Math.round((ty - 195) * metrics.scale) }
-      : { fx: Math.round((tx - 195) * metrics.scale), fy: Math.round((ty - 368) * metrics.scale) };
+      : { fx: Math.round((tx - 195) * metrics.scale), fy: Math.round((ty - 470) * metrics.scale) };
     setRiseOrigin(origin);
 
     if (tile.type === 'challenge') {
@@ -1163,7 +1156,8 @@ export default function App() {
 
   const isPortraitCardView =
     screen === 'play' && !isLandscape && (gameMode === 'cards' || showBoardCardView);
-  const showMoon = screen === 'setup' || (!isLandscape && !isPortraitCardView);
+  const sheetVars = { '--gy': `${metrics.sz(384 - 470)}px` };
+  const showMoon = screen === 'setup';
 
   const handleSelectLang = (nextLang) => {
     soundEngine.playHop();
@@ -1203,6 +1197,7 @@ export default function App() {
     return {
       ...digDeeperPrompt,
       askerName: asker?.name || digDeeperPrompt.askerName,
+      askerMascotId: asker?.mascotId,
     };
   }, [digDeeperPrompt, players]);
 
@@ -1310,7 +1305,9 @@ export default function App() {
             className={`paper-toast ${
               screen === 'play' && gameMode === 'board' && !isLandscape && !showBoardCardView
                 ? 'is-board-bottom'
-                : ''
+                : isPortraitCardView
+                  ? 'is-portrait-card'
+                  : ''
             }`}
             role="status"
             aria-live="polite"
@@ -1371,31 +1368,33 @@ export default function App() {
             isLandscape={isLandscape}
             metrics={metrics}
             lang={lang}
-            turnRolled={turnRolled}
+            turnRolled={turnRolled && cardMotion !== 'rise' && cardMotion !== 'fly'}
             hasActiveCard={Boolean(activeCard)}
             onManualStoke={handleManualStoke}
             onRoll={handleRollDice}
             onViewCard={() => setShowBoardCardView(true)}
-            dimmed={!isLandscape && showBoardCardView}
+            cardOpen={!isLandscape && showBoardCardView}
           />
+        )}
+
+        {screen === 'play' && !isLandscape && (
+          <MoonAsk
+              lang={lang}
+              players={players}
+              responderId={activeResponderId}
+              available={Boolean(activeCard) && cardKind !== 'challenge' && (gameMode === 'cards' || showBoardCardView)}
+              used={Boolean(resolvedDigDeeper)}
+              unlimited={unlimitedActions}
+              busy={busy}
+
+              onAsk={handleDigByPlayer}
+            />
         )}
 
         {/* === SCREEN 2B: PORTRAIT CARD VIEW (Board Card Reveal OR Pure Cards Mode) === */}
         {isPortraitCardView && (
-          <main className="paper-card-screen">
-            <OthersDigRow
-              lang={lang}
-              players={players}
-              activeResponderId={activeResponderId}
-              cardKind={cardKind}
-              hasCard={Boolean(activeCard)}
-              hasDigDeeper={Boolean(resolvedDigDeeper)}
-              digAskerId={resolvedDigDeeper?.askerId || null}
-              unlimitedActions={unlimitedActions}
-              busy={busy}
-              entering={enteringPlay && gameMode === 'cards'}
-              onDigByPlayer={handleDigByPlayer}
-            />
+          <main className="paper-card-screen is-floating" style={sheetVars}>
+
 
             <CardStage
               lang={lang}
@@ -1408,7 +1407,6 @@ export default function App() {
               bounceCount={bounceCount}
               isBouncing={leaping}
               riseOrigin={riseOrigin}
-              levelLabel={uiText(lang, levelMeta.shortZh, levelMeta.shortEn)}
               isLandscape={false}
               onCardBackClick={handleRollDice}
             />
@@ -1476,19 +1474,16 @@ export default function App() {
                 : undefined
             }
           >
-            <OthersDigRow
+            <MoonAsk
               lang={lang}
               players={players}
-              activeResponderId={activeResponderId}
-              cardKind={cardKind}
-              hasCard={Boolean(activeCard)}
-              hasDigDeeper={Boolean(resolvedDigDeeper)}
-              digAskerId={resolvedDigDeeper?.askerId || null}
-              unlimitedActions={unlimitedActions}
+              responderId={activeResponderId}
+              available={Boolean(activeCard) && cardKind !== 'challenge' && true}
+              used={Boolean(resolvedDigDeeper)}
+              unlimited={unlimitedActions}
               busy={busy}
-              entering={enteringPlay && gameMode === 'cards'}
-              isLandscape
-              onDigByPlayer={handleDigByPlayer}
+              compact
+              onAsk={handleDigByPlayer}
             />
 
             <CardStage
@@ -1502,7 +1497,6 @@ export default function App() {
               bounceCount={bounceCount}
               isBouncing={leaping}
               riseOrigin={riseOrigin}
-              levelLabel={uiText(lang, levelMeta.shortZh, levelMeta.shortEn)}
               currentPlayerName={currentPlayer?.name || ''}
               isLandscape
               onCardBackClick={handleRollDice}
