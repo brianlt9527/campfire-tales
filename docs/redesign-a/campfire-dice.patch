@@ -1,0 +1,1282 @@
+diff --git a/src/App.jsx b/src/App.jsx
+index 9b7039a..8c3c2b3 100644
+--- a/src/App.jsx
++++ b/src/App.jsx
+@@ -18,6 +18,7 @@ import {
+   getStageMetrics,
+ } from './utils/layoutMath';
+ import { addWarmth, questionsPerLevel, warmthToLevel } from './utils/pacing';
++import { DIE_FACES, rollFaceIndex } from './utils/dice';
+ import { CLOSING_CARDS } from './data/closing';
+ import { clearSavedGame, loadSavedGame, storeSavedGame } from './engine/savedGame';
+ import AmbientSky from './components/AmbientSky';
+@@ -120,8 +121,10 @@ export default function App() {
+   const [lootFx, setLootFx] = useState(0);
+   const [undoStack, setUndoStack] = useState([]);
+ 
+-  const [diceValue, setDiceValue] = useState(1);
+-  const [showDie, setShowDie] = useState(false);
++  const [roll, setRoll] = useState(null); // null | { id, face, path, landed, stowed }
++  const dicePlanRef = useRef(null); // DiceThrow: (vx, vy) => a simulated throw and the face it lands on
++  const [choosing, setChoosing] = useState(false); // 你話事: waiting for a tile
++  const [everyone, setEveryone] = useState(false); // 齊齊答: the whole table answers this card
+   const [landedTileIndex, setLandedTileIndex] = useState(-1);
+   const [isRolling, setIsRolling] = useState(false);
+   const [hoppingPlayerId, setHoppingPlayerId] = useState(null);
+@@ -493,14 +496,15 @@ export default function App() {
+       setLevelStart(0);
+       setFinale(null);
+       setLootFx(0);
++      setEveryone(false);
+       setUndoStack([]);
+       setTurnRolled(false);
+       setShowBoardCardView(false);
+       setIsRolling(false);
+-      setShowDie(false);
++      setRoll(null);
++      setChoosing(false);
+       setLandedTileIndex(-1);
+       setHoppingPlayerId(null);
+-      setDiceValue(1);
+       setSessionDrawnIds([]);
+       setSessionChallengeIds([]);
+       setLastPack(null);
+@@ -637,7 +641,8 @@ export default function App() {
+     setEnteringPlay(false);
+     setBusy(false);
+     setIsRolling(false);
+-    setShowDie(false);
++    setRoll(null);
++    setChoosing(false);
+     setLandedTileIndex(-1);
+     setHoppingPlayerId(null);
+     setTurnRolled(false);
+@@ -655,6 +660,7 @@ export default function App() {
+     setLevelStart(0);
+     setFinale(null);
+     setLootFx(0);
++    setEveryone(false);
+     setOpenSheet(null);
+     setSavedGame(loadSavedGame());
+     setUndoStack([]);
+@@ -675,6 +681,10 @@ export default function App() {
+     setAnswered(g.answered);
+     setLevelStart(g.levelStart);
+     setFinale(g.finale);
++    setEveryone(Boolean(g.everyone));
++    setRoll(null);
++    setChoosing(false);
++    setIsRolling(false);
+     setSessionDrawnIds(g.sessionDrawnIds);
+     setSessionChallengeIds(g.sessionChallengeIds);
+     setLastPack(g.lastPack);
+@@ -718,13 +728,13 @@ export default function App() {
+     if (!isPlaying || busy || enteringPlay || (answered === 0 && !activeCard)) return;
+     storeSavedGame({
+       gameMode, progressionMode, selectedPacks, selectedLevels, players, boardTiles,
+-      currentPlayerIndex, warmthPoints, answered, levelStart, finale, sessionDrawnIds,
++      currentPlayerIndex, warmthPoints, answered, levelStart, finale, everyone, sessionDrawnIds,
+       sessionChallengeIds, lastPack, activeCard, cardKind, specialNote, digDeeperPrompt,
+       reversedToPlayerId, previousResponderId, turnRolled, showBoardCardView,
+     });
+   }, [
+     isPlaying, busy, enteringPlay, gameMode, progressionMode, selectedPacks, selectedLevels, players,
+-    boardTiles, currentPlayerIndex, warmthPoints, answered, levelStart, finale, sessionDrawnIds,
++    boardTiles, currentPlayerIndex, warmthPoints, answered, levelStart, finale, everyone, sessionDrawnIds,
+     sessionChallengeIds, lastPack, activeCard, cardKind, specialNote, digDeeperPrompt,
+     reversedToPlayerId, previousResponderId, turnRolled, showBoardCardView,
+   ]);
+@@ -766,7 +776,8 @@ export default function App() {
+     }
+     setBusy(false);
+     setIsRolling(false);
+-    setShowDie(false);
++    setRoll(null);
++    setChoosing(false);
+     setLandedTileIndex(-1);
+     setHoppingPlayerId(null);
+     setCardMotion('idle');
+@@ -871,7 +882,7 @@ export default function App() {
+   };
+ 
+   // === Board Mode: Throw Die (0.85s) -> Hop (0.3s/step) -> Land Pop (0.8s) -> Rise Card (0.75s) ===
+-  const resolveLandedTile = (pIndex, finalPos, instant = false) => {
++  const resolveLandedTile = (pIndex, finalPos, instant = false, forEveryone = false) => {
+     const tile = boardTiles[finalPos];
+     const landedPlayer = players[pIndex];
+     const currLv = isProgressive ? warmthToLevel(warmthPoints, players.length) : activeLevelFilter;
+@@ -885,7 +896,9 @@ export default function App() {
+       : { fx: Math.round((tx - 195) * metrics.scale), fy: Math.round((ty - 470) * metrics.scale) };
+     setRiseOrigin(origin);
+ 
+-    if (tile.type === 'challenge') {
++    if (forEveryone) {
++      pullTopicCard(currLv, null, false);
++    } else if (tile.type === 'challenge') {
+       pullChallengeCard(false);
+     } else if (tile.type === 'loot') {
+       setPlayers((prev) =>
+@@ -964,63 +977,95 @@ export default function App() {
+     }
+   };
+ 
+-  const handleRollDice = () => {
+-    if (busy || isRolling || turnRolled || gameMode !== 'board') return;
+-    clearAllTimers();
+-    setToast(null);
+-
+-    if (finale) {
+-      showClosingCard('rise');
+-      return;
+-    }
+-
+-    const steps = 1 + Math.floor(Math.random() * 4);
++  // Walk the current camper `steps` tiles, name the tile, then bring up its card
++  const walkSteps = (steps, wait) => {
+     const pIndex = currentPlayerIndex;
+     const pId = players[pIndex].id;
+     const startPos = players[pIndex].position;
+     const finalPos = (startPos + steps) % boardTiles.length;
+-
+-    setDiceValue(steps);
+-    soundEngine.playDiceRoll();
++    const moveTo = (position) =>
++      setPlayers((prev) => prev.map((p, idx) => (idx === pIndex ? { ...p, position } : p)));
+ 
+     if (prefersReducedMotion()) {
+-      setPlayers((prev) =>
+-        prev.map((p, idx) => (idx === pIndex ? { ...p, position: finalPos } : p))
+-      );
++      moveTo(finalPos);
++      setIsRolling(false);
+       resolveLandedTile(pIndex, finalPos, true);
+       return;
+     }
+ 
+-    setBusy(true);
+-    setIsRolling(true);
+-    setShowDie(true);
+-    setLandedTileIndex(-1);
+-
+     for (let step = 1; step <= steps; step++) {
+-      after(900 + step * 300, () => {
+-        const nextPos = (startPos + step) % boardTiles.length;
++      after(wait + (step - 1) * 300, () => {
+         soundEngine.playHop();
+         setHoppingPlayerId(pId);
+-        setPlayers((prev) =>
+-          prev.map((p, idx) => (idx === pIndex ? { ...p, position: nextPos } : p))
+-        );
++        moveTo((startPos + step) % boardTiles.length);
+       });
+     }
+-
+-    // Pop landed tile name (~0.8s pause before card rises)
+-    after(900 + steps * 300 + 260, () => {
++    const arrived = wait + (steps - 1) * 300 + 260;
++    after(arrived, () => {
+       setHoppingPlayerId(null);
+-      setShowDie(false);
+       setLandedTileIndex(finalPos);
+     });
+-
+-    after(900 + steps * 300 + 1050, () => {
++    after(arrived + 790, () => {
+       setLandedTileIndex(-1);
+       setIsRolling(false);
+       resolveLandedTile(pIndex, finalPos, false);
+     });
+   };
+ 
++  // 齊齊答: nobody moves; one card at the usual depth, answered by the whole table
++  const startEveryone = (instant) => {
++    setEveryone(true);
++    setIsRolling(false);
++    resolveLandedTile(currentPlayerIndex, currentPlayer.position, instant, true);
++  };
++
++  const handleRollDice = (gesture) => {
++    if (busy || isRolling || turnRolled || gameMode !== 'board') return;
++    clearAllTimers();
++    setToast(null);
++
++    if (finale) {
++      showClosingCard('rise');
++      return;
++    }
++
++    // The simulated throw decides the face, like a real die
++    const vx = Number.isFinite(gesture?.vx) ? gesture.vx : 0;
++    const vy = Number.isFinite(gesture?.vy) ? gesture.vy : -0.6;
++    const instant = prefersReducedMotion();
++    const path = dicePlanRef.current?.(vx, vy) || null;
++    const face = path ? path.face : rollFaceIndex();
++    const result = DIE_FACES[face];
++    const ms = instant || !path ? 1 : path.ms;
++
++    if (!path || instant) soundEngine.playDiceRoll();
++    else soundEngine._ensureCtx();
++    setBusy(true);
++    setIsRolling(true);
++    setLandedTileIndex(-1);
++    setRoll({ id: Date.now(), face, path, landed: instant });
++    if (!instant) after(ms, () => setRoll((r) => r && { ...r, landed: true }));
++
++    if (result === 'pick') {
++      if (instant) setChoosing(true);
++      else after(ms + 150, () => setChoosing(true));
++    } else if (result === 'all') {
++      if (instant) startEveryone(true);
++      else {
++        after(ms + 1250, () => setRoll((r) => r && { ...r, stowed: true }));
++        after(ms + 1500, () => startEveryone(false));
++      }
++    } else {
++      walkSteps(result, ms + 600);
++    }
++  };
++
++  const handlePickTile = (steps) => {
++    if (!choosing) return;
++    setChoosing(false);
++    walkSteps(steps, 60);
++  };
++
+   // === Per-Player Hand Spend Helper ===
+   const spendHandCard = (playerId, key) => {
+     setPlayers((prev) =>
+@@ -1045,6 +1090,7 @@ export default function App() {
+     answered,
+     levelStart,
+     finale,
++    everyone,
+     players: players.map((p) => ({ ...p, hand: { ...p.hand } })),
+     turnRolled,
+     showBoardCardView,
+@@ -1160,6 +1206,10 @@ export default function App() {
+   };
+ 
+   const clearCard = () => {
++    setIsRolling(false);
++    setRoll(null);
++    setChoosing(false);
++    setEveryone(false);
+     setActiveCard(null);
+     setSpecialNote(null);
+     setDigDeeperPrompt(null);
+@@ -1189,7 +1239,8 @@ export default function App() {
+   };
+ 
+   const handleStartFinale = () => {
+-    if (busy || finale) return;
++    if ((busy && !choosing) || finale) return;
++    setBusy(false);
+     clearAllTimers();
+     setOpenSheet(null);
+     setToast(null);
+@@ -1228,6 +1279,8 @@ export default function App() {
+       setUndoStack((prev) => [...prev.slice(-4), snap]);
+       setAnswered(answered + 1);
+       setLootFx(0);
++      setEveryone(false);
++      setRoll(null);
+       if (finale) {
+         finishClosingTurn();
+         return;
+@@ -1319,6 +1372,7 @@ export default function App() {
+     setAnswered(snap.answered);
+     setLevelStart(snap.levelStart);
+     setFinale(snap.finale);
++    setEveryone(Boolean(snap.everyone));
+     setLootFx(0);
+     setActiveCard(snap.activeCard);
+     setCardKind(snap.cardKind);
+@@ -1332,7 +1386,8 @@ export default function App() {
+     setShowBoardCardView(snap.showBoardCardView);
+     setLandedTileIndex(snap.landedTileIndex);
+     setIsRolling(false);
+-    setShowDie(false);
++    setRoll(null);
++    setChoosing(false);
+     setHoppingPlayerId(null);
+ 
+     soundEngine.playCardFlip();
+@@ -1388,6 +1443,7 @@ export default function App() {
+   };
+ 
+   const resolvedSpecialNote = useMemo(() => {
++    if (everyone) return uiText(lang, '齊齊答，人人輪流答', 'Everyone answers');
+     if (!specialNote) return null;
+     if (typeof specialNote === 'string') return specialNote;
+     if (specialNote.kind === 'loot') {
+@@ -1400,7 +1456,7 @@ export default function App() {
+       );
+     }
+     return uiText(lang, specialNote.zh, specialNote.en);
+-  }, [specialNote, players, lang]);
++  }, [everyone, specialNote, players, lang]);
+ 
+   const resolvedDigDeeper = useMemo(() => {
+     if (!digDeeperPrompt) return null;
+@@ -1574,8 +1630,11 @@ export default function App() {
+             isProgressive={isProgressiveBoard}
+             hoppingPlayerId={hoppingPlayerId}
+             landedTileIndex={landedTileIndex}
+-            showDie={showDie}
+-            dieValue={diceValue}
++            roll={roll}
++            dicePlanRef={dicePlanRef}
++            choosing={choosing}
++            onPickTile={handlePickTile}
++            isCssRotated={isCssRotated}
+             entering={enteringPlay}
+             busy={busy}
+             isLandscape={isLandscape}
+@@ -1611,7 +1670,7 @@ export default function App() {
+               lang={lang}
+               players={players}
+               responderId={activeResponderId}
+-              available={Boolean(activeCard) && cardKind === 'topic' && (gameMode === 'cards' || showBoardCardView)}
++              available={Boolean(activeCard) && cardKind === 'topic' && !everyone && (gameMode === 'cards' || showBoardCardView)}
+               used={Boolean(resolvedDigDeeper)}
+               unlimited={unlimitedActions}
+               busy={busy}
+@@ -1648,7 +1707,7 @@ export default function App() {
+               unlimitedActions={unlimitedActions}
+               busy={busy}
+               onBurn={handleBurnCard}
+-              onReverse={handleReverseCard}
++              onReverse={everyone ? null : handleReverseCard}
+             />
+             )}
+ 
+@@ -1682,7 +1741,7 @@ export default function App() {
+                 disabled={busy || !activeCard}
+                 onClick={handleNextTurn}
+               >
+-                {uiText(
++                {everyone ? uiText(lang, '大家答完', 'All done') : uiText(
+                   lang,
+                   `${activeResponder?.name || ''}答完`,
+                   `${activeResponder?.name || ''} Done`
+@@ -1710,7 +1769,7 @@ export default function App() {
+               lang={lang}
+               players={players}
+               responderId={activeResponderId}
+-              available={Boolean(activeCard) && cardKind === 'topic'}
++              available={Boolean(activeCard) && cardKind === 'topic' && !everyone}
+               used={Boolean(resolvedDigDeeper)}
+               unlimited={unlimitedActions}
+               busy={busy}
+@@ -1766,7 +1825,7 @@ export default function App() {
+                 busy={busy}
+                 compact
+                 onBurn={handleBurnCard}
+-                onReverse={handleReverseCard}
++                onReverse={everyone ? null : handleReverseCard}
+               />
+               )}
+ 
+@@ -1790,7 +1849,7 @@ export default function App() {
+                   disabled={busy || !activeCard}
+                   onClick={handleNextTurn}
+                 >
+-                  {uiText(
++                  {everyone ? uiText(lang, '大家答完', 'All done') : uiText(
+                     lang,
+                     `${activeResponder?.name || ''}答完`,
+                     `${activeResponder?.name || ''} Done`
+diff --git a/src/components/ActionBar.jsx b/src/components/ActionBar.jsx
+index 98c34b0..2875d8f 100644
+--- a/src/components/ActionBar.jsx
++++ b/src/components/ActionBar.jsx
+@@ -40,7 +40,7 @@ export function ResponderActionsRow({
+ 
+   return (
+     <div
+-      className={`responder-actions-row ${compact ? 'is-compact' : ''}`}
++      className={`responder-actions-row ${compact ? 'is-compact' : ''} ${onReverse ? '' : 'is-solo'}`}
+       role="group"
+       aria-label={uiText(lang, '答題功能卡', 'Responder action cards')}
+     >
+@@ -55,16 +55,18 @@ export function ResponderActionsRow({
+         <span className="responder-action-sub">{passSub}</span>
+       </button>
+ 
+-      <button
+-        id="action-reverse-btn"
+-        type="button"
+-        className={`responder-action-btn is-reverse ${revUnavailable ? 'is-unavailable' : ''}`}
+-        disabled={revDisabled}
+-        onClick={onReverse}
+-      >
+-        <span className="responder-action-title">{uiText(lang, '反彈', 'Bounce')}</span>
+-        <span className="responder-action-sub">{revSub}</span>
+-      </button>
++      {onReverse && (
++        <button
++          id="action-reverse-btn"
++          type="button"
++          className={`responder-action-btn is-reverse ${revUnavailable ? 'is-unavailable' : ''}`}
++          disabled={revDisabled}
++          onClick={onReverse}
++        >
++          <span className="responder-action-title">{uiText(lang, '反彈', 'Bounce')}</span>
++          <span className="responder-action-sub">{revSub}</span>
++        </button>
++      )}
+     </div>
+   );
+ }
+diff --git a/src/components/BoardRing.jsx b/src/components/BoardRing.jsx
+index e74e9e2..90e560d 100644
+--- a/src/components/BoardRing.jsx
++++ b/src/components/BoardRing.jsx
+@@ -8,6 +8,8 @@ import {
+   getPortraitBoardPoint,
+ } from '../utils/layoutMath';
+ import { TILE_STYLES } from '../utils/tileStyles';
++import { DIE_FACES } from '../utils/dice';
++import DiceThrow from './DiceThrow';
+ import CampfireFlame, { CampfireGlow } from './CampfireFlame';
+ import { TileGlyph } from './TileGlyph';
+ 
+@@ -41,8 +43,11 @@ export default function BoardRing({
+   isProgressive,
+   hoppingPlayerId,
+   landedTileIndex,
+-  showDie,
+-  dieValue,
++  roll = null,
++  dicePlanRef,
++  choosing = false,
++  onPickTile,
++  isCssRotated = false,
+   entering,
+   busy,
+   isLandscape,
+@@ -205,10 +210,14 @@ export default function BoardRing({
+     };
+   }
+ 
+-  // Die coordinates
+-  const dieBox = isLandscape
+-    ? { left: metrics.x(182), top: metrics.y(286), size: metrics.sz(52) }
+-    : { left: metrics.x(165), top: metrics.y(504), size: metrics.sz(60) };
++  // The die waits for a throw until this turn has a card
++  const showDie = !finale && !hasActiveCard && !cardOpen;
++  const dockBottom = `max(16px, calc(var(--safe-bottom) + ${Math.round(metrics.oy + 18 * s)}px))`;
++  const rolled = roll ? DIE_FACES[roll.face] : null;
++  // 你話事: the four tiles ahead
++  const stepsTo = (pos) => (pos - (activePlayer?.position || 0) + tiles.length) % tiles.length;
++  const isPick = (pos) => choosing && stepsTo(pos) >= 1 && stepsTo(pos) <= 4;
++  const showRollLabel = Boolean(roll?.landed) && showDie && (choosing || (!hoppingPlayerId && landedTileIndex < 0 && activePlayer && rolled !== 'pick'));
+ 
+   const stokeDisabled = busy || Boolean(finale) || (activeLevel >= 4 && !canClose);
+   const stokeLabel =
+@@ -348,7 +357,7 @@ export default function BoardRing({
+       <div
+         role="img"
+         aria-label={uiText(lang, '營地', 'Camp')}
+-        className="board-camp-tent"
++        className={`board-camp-tent ${isPick(0) ? 'is-pick' : ''}`}
+         style={{
+           left: metrics.x(campBox.left),
+           top: metrics.y(campBox.top),
+@@ -400,7 +409,7 @@ export default function BoardRing({
+         return (
+           <div
+             key={tileIndex}
+-            className="board-icon-tile"
++            className={`board-icon-tile ${isPick(tileIndex) ? 'is-pick' : ''}`}
+             aria-label={tileLabel}
+             style={{
+               left: metrics.x(bx - tileBaseW / 2),
+@@ -411,7 +420,7 @@ export default function BoardRing({
+               color: meta.fg,
+               boxShadow: `0 ${Math.max(3, Math.round(5 * s))}px 0 ${meta.edge}`,
+               '--i': tileIndex,
+-              outline: isCurrentTile && !finale ? '4px solid #FFFFFF' : '0px solid transparent',
++              outline: isPick(tileIndex) ? '4px solid #FFF1D6' : isCurrentTile && !finale ? '4px solid #FFFFFF' : '0px solid transparent',
+               animation: entering
+                 ? `pop 0.42s ${(0.18 + tileIndex * 0.045).toFixed(2)}s cubic-bezier(.3,.8,.4,1) both`
+                 : 'none',
+@@ -443,7 +452,7 @@ export default function BoardRing({
+             src={item.mascot.image}
+             alt={item.player.name}
+             className="board-pawn-img"
+-            style={{ animation: item.imgAnim }}
++            style={{ animation: isPick(item.player.position) ? 'pickPulse 1s ease-in-out infinite' : item.imgAnim }}
+           />
+         </div>
+       ))}
+@@ -469,23 +478,66 @@ export default function BoardRing({
+         </div>
+       )}
+ 
+-      {/* Thrown Paper-Cut Die */}
+-      {showDie && (
++      {/* 你話事: the next four tiles light up, tap one to walk there */}
++      {choosing &&
++        [1, 2, 3, 4].map((n) => {
++          const pos = ((activePlayer?.position || 0) + n) % tiles.length;
++          const [px, py] = isLandscape ? getLandscapeBoardPoint(pos) : getPortraitBoardPoint(pos);
++          const w = Math.max(46, metrics.sz(isLandscape ? 50 : 62));
++          return (
++            <button
++              key={n}
++              type="button"
++              className="board-pick-ring"
++              style={{ left: metrics.x(px) - w / 2, top: metrics.y(py) - w / 2, width: w, height: w }}
++              aria-label={uiText(lang, `行 ${n} 步，${tiles[pos].labelZh}`, `Walk ${n}: ${tiles[pos].labelEn}`)}
++              onClick={() => onPickTile(n)}
++            >
++              <b>{n}</b>
++            </button>
++          );
++        })}
++
++      {showRollLabel && (
+         <div
+-          aria-label={uiText(lang, `骰仔 ${dieValue} 點`, `Dice rolled ${dieValue}`)}
+-          className="board-die-cube"
+-          style={{
+-            left: dieBox.left,
+-            top: dieBox.top,
+-            width: dieBox.size,
+-            height: dieBox.size,
+-            fontSize: `${Math.max(24, Math.round((isLandscape ? 30 : 36) * s))}px`,
+-          }}
++          key={`${roll.id}-${choosing}`}
++          className="board-roll-label"
++          role="status"
++          style={{ left: metrics.x(isLandscape ? 236 : 195), top: metrics.y(isLandscape ? 268 : 526) - Math.max(40, metrics.sz(isLandscape ? 50 : 58)) * 0.95 }}
+         >
+-          {dieValue}
++          {rolled === 'pick' ? (
++            <>
++              {uiText(lang, '你話事', 'Your call')}
++              <small>{uiText(lang, '撳邊格，就行去邊格', 'Tap the tile you want')}</small>
++            </>
++          ) : rolled === 'all' ? (
++            <>
++              {uiText(lang, '齊齊答', 'Everyone answers')}
++              <small>{uiText(lang, '即刻出題，人人都要答', 'One question for the whole table')}</small>
++            </>
++          ) : (
++            uiText(lang, `行 ${rolled} 步`, `Walk ${rolled}`)
++          )}
+         </div>
+       )}
+ 
++      {showDie && (
++        <DiceThrow
++          key={isLandscape ? 'l' : 'p'}
++          lang={lang}
++          metrics={metrics}
++          isLandscape={isLandscape}
++          isCssRotated={isCssRotated}
++          roll={roll}
++          planRef={dicePlanRef}
++          stowed={landedTileIndex >= 0 || Boolean(roll?.stowed)}
++          disabled={busy}
++          entering={entering}
++          trayBottom={dockBottom}
++          onThrow={onRoll}
++        />
++      )}
++
+       {/* Portrait Bottom Turn & Roll Bar (Landscape uses right-hand column dock!) */}
+       {closed && (
+         <div
+@@ -520,7 +572,7 @@ export default function BoardRing({
+           style={{
+             left: 16,
+             right: 16,
+-            bottom: `max(16px, calc(var(--safe-bottom) + ${Math.round(metrics.oy + 18 * s)}px))`,
++            bottom: dockBottom,
+             animation: entering ? 'inUp 0.45s 0.85s cubic-bezier(.2,.9,.3,1.2) both' : 'none',
+           }}
+         >
+@@ -557,7 +609,7 @@ export default function BoardRing({
+               {uiText(lang, '睇返張卡', 'View Card')}
+             </button>
+           ) : (
+-            <button
++            finale && <button
+               id="roll-dice-btn"
+               type="button"
+               className="board-primary-btn"
+@@ -569,7 +621,7 @@ export default function BoardRing({
+               onClick={onRoll}
+               disabled={busy}
+             >
+-              {finale ? uiText(lang, '最後一題', 'Last one') : uiText(lang, '擲骰', 'Roll')}
++              {uiText(lang, '最後一題', 'Last one')}
+             </button>
+           )}
+         </div>
+diff --git a/src/components/DiceThrow.jsx b/src/components/DiceThrow.jsx
+new file mode 100644
+index 0000000..e729672
+--- /dev/null
++++ b/src/components/DiceThrow.jsx
+@@ -0,0 +1,314 @@
++import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
++import { uiText } from '../data/packs';
++import { soundEngine } from '../engine/soundEngine';
++import { throwPower } from '../utils/dice';
++import { FACE_NORMALS, apply, multiply, planThrow, restingPose, rotation } from '../utils/dicePhysics';
++
++const pips = (list, fill = '#2A1B18', r = 8) =>
++  list.map(([x, y]) => <circle key={`${x}-${y}`} cx={x} cy={y} r={r} fill={fill} />);
++
++const FACES = [
++  { bg: '#FFF1D6', art: pips([[32, 32]], '#D9432B', 11) },
++  { bg: '#FFF1D6', art: pips([[20, 20], [44, 44]]) },
++  { bg: '#FFF1D6', art: pips([[17, 17], [32, 32], [47, 47]]) },
++  { bg: '#FFF1D6', art: pips([[20, 20], [44, 20], [20, 44], [44, 44]]) },
++  {
++    bg: '#7CC4DC',
++    art: (
++      <path
++        d="M27 52c-5-4-10-11-13-16-2-4 3-7 6-4l5 5V15c0-6 8-6 8 0v13c1-4 7-3 7 1 1-3 7-2 7 2 2-3 6-1 6 3v7c0 6-3 9-5 11z"
++        fill="#FFF1D6"
++        stroke="#0A2029"
++        strokeWidth="3"
++        strokeLinejoin="round"
++      />
++    ),
++  },
++  {
++    bg: '#F0633F',
++    art: (
++      <>
++        <g fill="#FFF1D6">
++          <circle cx="16" cy="29" r="7" />
++          <circle cx="48" cy="29" r="7" />
++          <path d="M5 50c0-15 22-15 22 0zM37 50c0-15 22-15 22 0z" />
++        </g>
++        <g fill="#FFD25E" stroke="#F0633F" strokeWidth="3">
++          <path d="M17 55c0-21 30-21 30 0z" />
++          <circle cx="32" cy="25" r="10" />
++        </g>
++      </>
++    ),
++  },
++];
++
++// Where each face is glued on the cube; order matches FACE_NORMALS
++const SEATS = ['', 'rotateX(90deg)', 'rotateY(90deg)', 'rotateY(-90deg)', 'rotateX(-90deg)', 'rotateY(180deg)'];
++// We look down at the table from 57 degrees, so the top face is the one you read
++const LOOK = 57;
++const FLAT = Math.sin((LOOK * Math.PI) / 180); // ground depth on screen
++const TALL = Math.cos((LOOK * Math.PI) / 180); // height on screen
++const LIGHT = [-0.33, 0.24, 0.91];
++const CORNERS = [-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].map((z) => [x, y, z])));
++const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
++
++/** Outline of a set of points (monotone chain), for the die's true shadow. */
++function hull(points) {
++  const p = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
++  const half = (list) => {
++    const out = [];
++    for (const q of list) {
++      while (
++        out.length > 1 &&
++        (out.at(-1)[0] - out.at(-2)[0]) * (q[1] - out.at(-2)[1]) - (out.at(-1)[1] - out.at(-2)[1]) * (q[0] - out.at(-2)[0]) <= 0
++      )
++        out.pop();
++      out.push(q);
++    }
++    return out.slice(0, -1);
++  };
++  return [...half(p), ...half(p.reverse())];
++}
++
++/**
++ * Paper-cut 3D die. Hold it to shake, let go to throw; a tap or Enter throws too.
++ * The simulated throw itself decides the face.
++ */
++export default function DiceThrow({ lang, metrics, isLandscape, isCssRotated, roll, planRef, stowed, disabled, entering, trayBottom, onThrow }) {
++  const trayRef = useRef(null);
++  const camRef = useRef(null);
++  const dieRef = useRef(null);
++  const shadowRef = useRef(null);
++  const grabRef = useRef(null);
++  // x, y: the point on the table under the die (screen px); z: height of its centre; w: spin (rad/s)
++  const [rest] = useState(restingPose); // a different side up every turn
++  const live = useRef({ x: 0, y: 0, z: 0, m: rest, w: [0, 0, 0], id: null, trail: [], thrown: false, raf: 0 });
++  const [holding, setHolding] = useState(false);
++  const [dropIn] = useState(!entering); // a new turn: the stump pops up and the die drops onto it
++
++  const s = metrics.scale;
++  const size = Math.max(40, (isLandscape ? 46 : 58) * s);
++  const half = size / 2;
++  const rollId = roll?.id || 0;
++  const path = roll?.path || null;
++
++  const draw = useCallback(() => {
++    const { x, y, z, m } = live.current;
++    if (!dieRef.current) return;
++    camRef.current.style.transform = `translate(${x}px, ${y - z * TALL}px) scale(${1 + Math.max(0, z - half) / (520 * s)})`;
++    dieRef.current.style.transform = `rotateX(${90 - LOOK}deg) matrix3d(${m[0]},${m[3]},${m[6]},0,${m[1]},${m[4]},${m[7]},0,${m[2]},${m[5]},${m[8]},0,0,0,0,1)`;
++    dieRef.current.querySelectorAll('.die-shade').forEach((el, i) => {
++      const n = apply(m, FACE_NORMALS[i]);
++      el.setAttribute('opacity', clamp(0.4 - 0.42 * (n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2]), 0, 0.5).toFixed(3));
++    });
++    const cast = CORNERS.map((c) => {
++      const q = apply(m, c).map((v) => v * half * 0.96);
++      const up = Math.max(0, q[2] + z);
++      return [q[0] + up * 0.34, (q[1] - up * 0.1) * FLAT];
++    });
++    shadowRef.current.style.transform = `translate(${x}px, ${y}px)`;
++    shadowRef.current.style.opacity = clamp(0.42 - (z - half) / (420 * s), 0.16, 0.42).toFixed(3);
++    shadowRef.current.firstChild.setAttribute('points', hull(cast).map((q) => q.map((v) => v.toFixed(1)).join()).join(' '));
++  }, [s, half]);
++
++  // Rest on the tree stump (portrait) or beside the fire (landscape)
++  useLayoutEffect(() => {
++    if (rollId) return;
++    const o = live.current;
++    const t = trayRef.current;
++    o.x = isLandscape ? metrics.x(274) : t.offsetLeft + t.offsetWidth / 2;
++    o.y = isLandscape ? metrics.y(282) : t.offsetTop + t.offsetHeight / 2 + 6 * s;
++    o.z = half;
++    o.m = rest;
++    draw();
++    grabRef.current.style.left = `${o.x}px`;
++    grabRef.current.style.top = `${o.y - half * TALL}px`;
++  }, [rollId, isLandscape, metrics, s, half, rest, draw]);
++
++  // App asks here for a throw from wherever the die is right now; the physics picks the face
++  useEffect(() => {
++    const ref = planRef;
++    ref.current = (vx, vy) => {
++      const o = live.current;
++      cancelAnimationFrame(o.raf);
++      const to = isLandscape ? [272 + clamp(vx * 12, -10, 10), 282] : [clamp(195 + vx * 60, 165, 228), 544];
++      return planThrow({
++        half: half / s,
++        rest,
++        from: { x: o.x / s, y: o.y / s / FLAT, z: o.z / s, m: o.m },
++        to: { x: metrics.x(to[0]) / s, y: metrics.y(to[1]) / s / FLAT },
++        area: isLandscape
++          ? { x0: metrics.x(120) / s, x1: metrics.x(300) / s, y0: metrics.y(215) / s / FLAT, y1: metrics.y(305) / s / FLAT }
++          : { x0: metrics.x(105) / s, x1: metrics.x(285) / s, y0: metrics.y(390) / s / FLAT, y1: metrics.y(690) / s / FLAT },
++        power: throwPower(vx, vy),
++        spin: o.w,
++      });
++    };
++    return () => {
++      ref.current = null;
++    };
++  }, [planRef, isLandscape, metrics, s, half, rest]);
++
++  // Play the planned throw in real time
++  useEffect(() => {
++    if (!rollId || !path) return undefined;
++    const o = live.current;
++    const { frames, knocks } = path;
++    let raf = 0;
++    let t0 = null;
++    let heard = 0;
++    const tick = (now) => {
++      if (t0 === null) t0 = now;
++      const at = Math.min(frames.length - 1, ((now - t0) / 1000) * 240);
++      const a = frames[Math.floor(at)];
++      const b = frames[Math.ceil(at)];
++      const k = at % 1;
++      const p = a.p.map((v, i) => (v + (b.p[i] - v) * k) * s);
++      o.x = p[0];
++      o.y = p[1] * FLAT;
++      o.z = p[2];
++      o.m = k < 0.5 ? a.m : b.m;
++      draw();
++      while (heard < knocks.length && knocks[heard][0] <= at) {
++        soundEngine.playKnock(knocks[heard][1]);
++        heard++;
++      }
++      if (at < frames.length - 1) raf = requestAnimationFrame(tick);
++    };
++    raf = requestAnimationFrame(tick);
++    return () => cancelAnimationFrame(raf);
++  }, [rollId, path, s, draw]);
++
++  useEffect(() => {
++    const o = live.current;
++    return () => cancelAnimationFrame(o.raf);
++  }, []);
++
++  // Screen movement to board movement (the board may be turned 90 degrees by CSS)
++  const local = (e) => (isCssRotated ? [e.clientY, -e.clientX, e.timeStamp] : [e.clientX, e.clientY, e.timeStamp]);
++
++  // In the hand: the die trails the finger a little and keeps tumbling with its own weight
++  const carry = () => {
++    const o = live.current;
++    let last = null;
++    const tick = (now) => {
++      const dt = last === null ? 1 / 60 : clamp((now - last) / 1000, 0.004, 0.04);
++      last = now;
++      const follow = 1 - Math.exp(-dt * 26);
++      const mx = (o.tx - o.x) * follow;
++      const my = (o.ty - o.y) * follow;
++      o.x += mx;
++      o.y += my;
++      o.z += (half + 40 * s - o.z) * (1 - Math.exp(-dt * 16));
++      const grip = 1 - Math.exp(-dt * 9);
++      const want = [(-my / dt / half) * 0.55, (mx / dt / half) * 0.55, (mx / dt / half) * 0.12];
++      o.w = o.w.map((v, i) => v + (want[i] - v) * grip);
++      o.m = multiply(rotation(o.w.map((v) => v * dt)), o.m);
++      draw();
++      o.raf = requestAnimationFrame(tick);
++    };
++    o.raf = requestAnimationFrame(tick);
++  };
++
++  const handleDown = (e) => {
++    const o = live.current;
++    if (disabled || o.id !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
++    o.id = e.pointerId;
++    o.thrown = false;
++    o.trail = [local(e)];
++    o.tx = o.x;
++    o.ty = o.y + 12 * s;
++    o.w = [0, 0, 0];
++    try {
++      e.currentTarget.setPointerCapture(e.pointerId);
++    } catch {
++      // Synthetic pointers cannot be captured
++    }
++    setHolding(true);
++    carry();
++  };
++
++  const handleMove = (e) => {
++    const o = live.current;
++    if (o.id !== e.pointerId) return;
++    const q = local(e);
++    const p = o.trail[o.trail.length - 1];
++    o.trail = [...o.trail.slice(-5), q];
++    if (Math.hypot(q[0] - p[0], q[1] - p[1]) > 16) soundEngine.haptic(6);
++    o.tx = clamp(o.tx + q[0] - p[0], metrics.x(34), metrics.x(isLandscape ? 400 : 356));
++    o.ty = clamp(o.ty + q[1] - p[1], metrics.y(isLandscape ? 80 : 220), metrics.y(isLandscape ? 360 : 822));
++  };
++
++  const handleUp = (e) => {
++    const o = live.current;
++    if (o.id !== e.pointerId) return;
++    o.id = null;
++    setHolding(false);
++    const q = local(e);
++    const p = o.trail[0];
++    const dt = Math.max(16, q[2] - p[2]);
++    o.thrown = true; // the click that follows this release is the same throw
++    onThrow({ vx: (q[0] - p[0]) / dt / s, vy: (q[1] - p[1]) / dt / s });
++  };
++
++  const handleClick = () => {
++    const o = live.current;
++    if (o.thrown) {
++      o.thrown = false;
++      return;
++    }
++    onThrow({ vx: 0, vy: -0.6 });
++  };
++
++  return (
++    <div className={`dice-layer ${dropIn && !roll ? 'is-dropping' : ''} ${stowed ? 'is-stowed' : ''}`} style={{ animation: entering ? 'inUp 0.45s 0.85s cubic-bezier(.2,.9,.3,1.2) both' : 'none' }}>
++      {!isLandscape && (
++        <div
++          ref={trayRef}
++          className={`dice-tray ${roll ? 'is-empty' : ''}`}
++          style={{ bottom: trayBottom, width: Math.max(140, 176 * s), height: Math.max(66, 88 * s) }}
++        >
++          <svg className="dice-stump" aria-hidden="true" viewBox="0 0 150 84" style={{ width: Math.max(118, 150 * s) }}>
++            <path d="M6 32v18c0 40 138 40 138 0V32z" fill="#6B3524" />
++            <path d="M30 62v14M58 70v13M96 69v13M124 60v13" stroke="#4A2417" strokeWidth="4" strokeLinecap="round" />
++            <ellipse cx="75" cy="32" rx="69" ry="29" fill="#C98F45" />
++            <ellipse cx="75" cy="32" rx="60" ry="24" fill="#F6CD86" />
++            <ellipse cx="75" cy="32" rx="44" ry="17" fill="none" stroke="#DDA95C" strokeWidth="3" />
++            <ellipse cx="75" cy="32" rx="27" ry="10" fill="none" stroke="#DDA95C" strokeWidth="3" />
++          </svg>
++          <span>{holding ? uiText(lang, '放手擲', 'Let go to throw') : uiText(lang, '撳住搖，放手擲', 'Hold, shake, let go')}</span>
++        </div>
++      )}
++      <svg ref={shadowRef} className="dice-shadow" aria-hidden="true" width="1" height="1">
++        <polygon fill="#000" strokeWidth={size * 0.12} stroke="#000" strokeLinejoin="round" />
++      </svg>
++      <div ref={camRef} className="dice-cam">
++        <div ref={dieRef} className="dice-cube" style={{ width: size, height: size, margin: -size / 2 }}>
++          {FACES.map((f, i) => (
++            <svg key={i} aria-hidden="true" viewBox="0 0 64 64" style={{ transform: `${SEATS[i]} translateZ(${half * 0.985}px)` }}>
++              <rect width="64" height="64" rx="11" fill="#C98F45" />
++              <rect x="1.5" y="1.5" width="61" height="61" rx="10" fill={f.bg} />
++              {f.art}
++              <rect className="die-shade" width="64" height="64" rx="11" fill="#2A1B18" opacity="0" />
++            </svg>
++          ))}
++        </div>
++      </div>
++      <button
++        ref={grabRef}
++        id={isLandscape ? 'die-grab-btn' : 'roll-dice-btn'}
++        type="button"
++        className="dice-grab"
++        style={{ width: size * (isLandscape ? 1.5 : 2.4), height: size * (isLandscape ? 1.4 : 1.6) }}
++        hidden={Boolean(roll)}
++        disabled={disabled}
++        aria-label={uiText(lang, '擲骰', 'Roll the die')}
++        onPointerDown={handleDown}
++        onPointerMove={handleMove}
++        onPointerUp={handleUp}
++        onPointerCancel={handleUp}
++        onClick={handleClick}
++      />
++    </div>
++  );
++}
+diff --git a/src/engine/soundEngine.js b/src/engine/soundEngine.js
+index 08b7fd5..c890503 100644
+--- a/src/engine/soundEngine.js
++++ b/src/engine/soundEngine.js
+@@ -263,6 +263,13 @@ class CampfireSoundEngine {
+     this.playTone(520, 0.14, 'sine', 0.07, 0.045);
+   }
+ 
++  /** One wooden knock of the die on the table; strength 0-1. */
++  playKnock(strength = 0.5) {
++    this.haptic(Math.round(6 + 16 * strength));
++    this.playTone(210 - 60 * strength, 0.05, 'triangle', 0.03 + 0.08 * strength, 0);
++    this.playTone(620, 0.018, 'square', 0.008 + 0.012 * strength, 0);
++  }
++
+   playDiceRoll() {
+     this.haptic([10, 35, 12, 35, 18]);
+     const notes = [240, 310, 270, 360, 420];
+diff --git a/src/index.css b/src/index.css
+index a3b5527..17119a8 100644
+--- a/src/index.css
++++ b/src/index.css
+@@ -130,13 +130,6 @@
+   50% { transform: rotate(2.5deg); }
+ }
+ 
+-@keyframes throwA {
+-  0% { transform: translate(90px, 230px) rotate(-260deg) scale(1.7); }
+-  55% { transform: translate(-26px, -20px) rotate(120deg) scale(1.1); }
+-  78% { transform: translate(10px, -34px) rotate(300deg); }
+-  100% { transform: rotate(368deg); }
+-}
+-
+ @keyframes rise {
+   0% { transform: translate(var(--fx, 0px), var(--fy, 0px)) scale(0.1) rotate(-14deg); }
+   55% { transform: translate(0, -26px) scale(1.03) rotate(2deg); }
+@@ -1600,21 +1593,6 @@ button:disabled {
+   white-space: nowrap;
+ }
+ 
+-.board-die-cube {
+-  position: absolute;
+-  z-index: 60;
+-  border-radius: 13px;
+-  background: var(--cream);
+-  color: var(--paper-red);
+-  box-shadow: 0 5px 0 #D9A860;
+-  display: flex;
+-  align-items: center;
+-  justify-content: center;
+-  font-weight: 900;
+-  animation: throwA 0.85s cubic-bezier(0.3, 0.7, 0.4, 1);
+-  pointer-events: none;
+-}
+-
+ .board-portrait-dock {
+   position: absolute;
+   z-index: 25;
+@@ -2565,3 +2543,40 @@ button:disabled {
+ .tent-zzz span:nth-child(2) { left: 0.6em; top: -0.7em; animation-delay: 2.7s; }
+ .tent-zzz span:nth-child(3) { left: 1.3em; top: -1.4em; animation-delay: 3.2s; }
+ .resume-ticket { min-width: 0; }
++
++/* === Die: hold, shake, throw === */
++.dice-layer { position: absolute; inset: 0; pointer-events: none; }
++.dice-tray { position: absolute; right: 16px; z-index: 24; }
++.dice-stump { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -31%); overflow: visible; }
++.dice-tray.is-empty { visibility: hidden; }
++.dice-tray span { position: absolute; left: 0; right: 0; bottom: calc(100% + 16px); text-align: center; font-size: 15px; font-weight: 700; color: var(--cream); white-space: nowrap; }
++.dice-shadow { position: absolute; left: 0; top: 0; z-index: 58; overflow: visible; }
++.dice-cam { position: absolute; left: 0; top: 0; z-index: 60; perspective: 900px; }
++.dice-cube { position: absolute; left: 0; top: 0; transform-style: preserve-3d; }
++.dice-cube svg { position: absolute; inset: 0; width: 100%; height: 100%; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
++.dice-grab { position: absolute; z-index: 61; transform: translate(-50%, -50%) !important; border-radius: 24px; pointer-events: auto; touch-action: none; cursor: grab; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
++.dice-grab[hidden] { display: none; }
++@keyframes rollLabel { from { transform: translate(-50%, -100%) scale(0.3); } 70% { transform: translate(-50%, -100%) scale(1.08); } }
++.board-roll-label { position: absolute; z-index: 66; transform: translate(-50%, -100%); transform-origin: 50% 100%; padding: 9px 20px; border-radius: 12px; background: var(--cream); color: var(--ink); font-size: 24px; font-weight: 900; line-height: 1.3; text-align: center; white-space: nowrap; box-shadow: 0 5px 0 var(--paper-edge); animation: rollLabel 0.3s; pointer-events: none; }
++.board-roll-label small { display: block; font-size: 15px; font-weight: 700; }
++.app-frame.is-landscape .board-roll-label { padding: 6px 14px; font-size: 19px; }
++.app-frame.is-landscape .board-roll-label small { font-size: 13px; }
++/* The whole tile swells: its picture, white edge, number and whoever stands on it */
++@keyframes pickPulse { 50% { transform: scale(1.13); } }
++.board-icon-tile.is-pick, .board-camp-tent.is-pick { animation: pickPulse 1s ease-in-out infinite !important; }
++.board-pick-ring { position: absolute; z-index: 67; border-radius: 50%; animation: pickPulse 1s ease-in-out infinite; }
++.board-pick-ring b { position: absolute; right: -8px; top: -8px; width: 28px; height: 28px; border-radius: 50%; background: var(--dig-accent); color: var(--deep-ink); font-size: 18px; font-weight: 900; line-height: 1; display: flex; align-items: center; justify-content: center; }
++.responder-actions-row.is-solo { grid-template-columns: minmax(0, 1fr); }
++/* Board notices sit above the camper's name, clear of the die tray */
++.app-frame.is-portrait .paper-toast.is-board-bottom { left: 16px; transform: none; max-width: 176px; white-space: normal; line-height: 1.35; bottom: max(118px, calc(var(--safe-bottom) + 118px)); }
++@media (max-height: 700px) and (orientation: portrait) { .app-frame.is-portrait .paper-toast.is-board-bottom { bottom: 92px; } }
++/* New turn: stump pops up, die drops on it. Done: the die hops and shrinks away before the card */
++@keyframes stumpIn { from { transform: translate(-50%, 60%) scale(0.5); opacity: 0; } 70% { transform: translate(-50%, -38%) scale(1.04); opacity: 1; } }
++@keyframes dieDrop { 0%, 30% { translate: 0 -120px; opacity: 0; } 45% { opacity: 1; } 68% { translate: 0 0; } 82% { translate: 0 -14px; } 100% { translate: 0 0; } }
++@keyframes dieStow { 35% { translate: 0 -22px; scale: 1.12; } 100% { translate: 0 6px; scale: 0; } }
++@keyframes shadowStow { to { opacity: 0; } }
++.is-dropping .dice-stump { animation: stumpIn 0.26s ease-out; }
++.is-dropping .dice-cam { animation: dieDrop 0.52s ease-in both; }
++.is-stowed .dice-cube { animation: dieStow 0.26s ease-in forwards; }
++.is-stowed .dice-shadow { animation: shadowStow 0.26s forwards; }
++@media (prefers-reduced-motion: reduce) { .is-stowed .dice-cube, .is-stowed .dice-shadow { display: none; } }
+diff --git a/src/utils/dice.js b/src/utils/dice.js
+new file mode 100644
+index 0000000..e5750ae
+--- /dev/null
++++ b/src/utils/dice.js
+@@ -0,0 +1,17 @@
++/** Die faces: walk 1-4, "你話事" (choose 1-4 yourself), "齊齊答" (stay put, everyone answers). */
++export const DIE_FACES = [1, 2, 3, 4, 'pick', 'all'];
++
++/** Plain even odds. Only a fallback for when no throw could be simulated. */
++export function rollFaceIndex() {
++  const n = DIE_FACES.length;
++  const limit = Math.floor(2 ** 32 / n) * n;
++  const buf = new Uint32Array(1);
++  do crypto.getRandomValues(buf);
++  while (buf[0] >= limit);
++  return buf[0] % n;
++}
++
++/** 0 (a tap) to 1 (a hard fling). Velocity is in base px per ms. */
++export function throwPower(vx, vy) {
++  return Math.min(1, Math.hypot(vx, vy) / 1.8);
++}
+diff --git a/src/utils/dicePhysics.js b/src/utils/dicePhysics.js
+new file mode 100644
+index 0000000..6f95867
+--- /dev/null
++++ b/src/utils/dicePhysics.js
+@@ -0,0 +1,216 @@
++/**
++ * A small rigid-body cube on a flat table. World axes: x right, y toward the players, z up.
++ * Units are base px and seconds. Orientation is a 3x3 row-major matrix.
++ *
++ * The physics alone decides the result: we throw, let it settle, and read the top face.
++ * A die that always started the same way up would favour some faces (we measured 13% to 23%),
++ * so every turn it waits in one of the cube's 24 positions at random. By symmetry that makes
++ * all six faces equally likely, however it is thrown.
++ */
++const GRAVITY = 3300;
++const DT = 1 / 240;
++const BOUNCE = 0.5;
++const FRICTION = 0.34;
++const CORNERS = [-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].map((z) => [x, y, z])));
++// Outward direction of each face on the cube; order matches DIE_FACES
++export const FACE_NORMALS = [[0, 0, 1], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 0, -1]];
++
++const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
++const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
++export const apply = (m, v) => [
++  m[0] * v[0] + m[1] * v[1] + m[2] * v[2],
++  m[3] * v[0] + m[4] * v[1] + m[5] * v[2],
++  m[6] * v[0] + m[7] * v[1] + m[8] * v[2],
++];
++export const multiply = (a, b) => {
++  const out = new Array(9);
++  for (let r = 0; r < 3; r++)
++    for (let c = 0; c < 3; c++) out[r * 3 + c] = a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c];
++  return out;
++};
++/** Rotation matrix for a rotation vector (axis times angle in radians). */
++export const rotation = (w) => {
++  const a = Math.hypot(...w);
++  if (a < 1e-9) return [1, 0, 0, 0, 1, 0, 0, 0, 1];
++  const [x, y, z] = w.map((v) => v / a);
++  const c = Math.cos(a);
++  const s = Math.sin(a);
++  const t = 1 - c;
++  return [t * x * x + c, t * x * y - s * z, t * x * z + s * y, t * x * y + s * z, t * y * y + c, t * y * z - s * x, t * x * z - s * y, t * y * z + s * x, t * z * z + c];
++};
++const orthonormal = (m) => {
++  const n = (v) => {
++    const l = Math.hypot(...v);
++    return v.map((q) => q / l);
++  };
++  const x = n([m[0], m[1], m[2]]);
++  const z = n(cross(x, [m[3], m[4], m[5]]));
++  return [...x, ...cross(z, x), ...z];
++};
++export const topFace = (m) => {
++  let best = 0;
++  FACE_NORMALS.forEach((n, i) => {
++    if (apply(m, n)[2] > apply(m, FACE_NORMALS[best])[2]) best = i;
++  });
++  return best;
++};
++
++const REST_TURN = 0.38;
++
++/** Lying flat, one of the 24 ways a cube can lie, turned a little so three faces show. */
++export function restingPose() {
++  const [a, b] = crypto.getRandomValues(new Uint32Array(2));
++  const up = FACE_NORMALS[a % 6];
++  const sides = FACE_NORMALS.filter((n) => Math.abs(dot(n, up)) < 0.5);
++  const front = sides[b % 4];
++  return multiply(rotation([0, 0, REST_TURN]), [...cross(front, up), ...front, ...up]);
++}
++
++function simulate({ half, z, m, v, w }) {
++  const corners = CORNERS.map((c) => c.map((q) => q * half));
++  const inertia = (2 / 3) * half * half; // per unit mass
++  let pos = [0, 0, z];
++  let vel = [...v];
++  let spin = [...w];
++  let rot = [...m];
++  let quiet = 0;
++  let landed = -1;
++  const frames = [{ p: [...pos], m: rot }];
++  const knocks = []; // [frame, strength 0-1] for sound and vibration
++
++  for (let step = 1; step < 720; step++) {
++    vel[2] -= GRAVITY * DT;
++    pos = pos.map((q, i) => q + vel[i] * DT);
++    rot = orthonormal(multiply(rotation(spin.map((q) => q * DT)), rot));
++
++    const rising = landed < 0 && vel[2] > 0; // still leaving the hand: nothing to hit yet
++    const arms = corners.map((c) => apply(rot, c));
++    let depth = 0;
++    let touching = 0;
++    let knock = 0;
++    for (let pass = 0; pass < 3 && !rising; pass++) {
++      for (const r of arms) {
++        const below = pos[2] + r[2];
++        if (below > 0.05) continue;
++        if (pass === 0) {
++          touching++;
++          depth = Math.max(depth, -below);
++        }
++        const u = cross(spin, r).map((q, i) => q + vel[i]);
++        if (u[2] >= 0) continue;
++        const rn = [r[1], -r[0], 0]; // r x up
++        const jn = (-(1 + (u[2] < -90 ? BOUNCE : 0)) * u[2]) / (1 + dot(rn, rn) / inertia);
++        knock = Math.max(knock, jn);
++        const slip = Math.hypot(u[0], u[1]);
++        let j = [0, 0, jn];
++        if (slip > 1e-3) {
++          const t = [u[0] / slip, u[1] / slip, 0];
++          const rt = cross(r, t);
++          const jt = Math.min(FRICTION * jn, slip / (1 + dot(rt, rt) / inertia));
++          j = [-t[0] * jt, -t[1] * jt, jn];
++        }
++        vel = vel.map((q, i) => q + j[i]);
++        const dw = cross(r, j);
++        spin = spin.map((q, i) => q + dw[i] / inertia);
++      }
++    }
++    pos[2] += depth;
++    if (knock > 70 && step - (knocks.at(-1)?.[0] ?? -99) > 14) knocks.push([step, Math.min(1, knock / 420)]);
++    if (touching && landed < 0) landed = step;
++    if (touching) spin = spin.map((q) => q * 0.995);
++    frames.push({ p: [...pos], m: rot });
++    quiet = touching >= 3 && Math.hypot(...vel) < 26 && Math.hypot(...spin) < 0.9 ? quiet + 1 : 0;
++    if (quiet > 5) return { frames, landed, knocks };
++  }
++  return null;
++}
++
++/** How far the die turned in total, in full turns. */
++function countTurns(frames) {
++  let sum = 0;
++  for (let i = 4; i < frames.length; i += 4) {
++    const a = frames[i - 4].m;
++    const b = frames[i].m;
++    const trace = a.reduce((t, v, k) => t + v * b[k], 0);
++    sum += Math.acos(Math.max(-1, Math.min(1, (trace - 1) / 2)));
++  }
++  return sum / (2 * Math.PI);
++}
++
++/** A flat table looks the same everywhere: aim by bending only the first flight, then lie flat. */
++function aim({ frames, landed }, half, from, to) {
++  const end = frames[frames.length - 1];
++  const face = topFace(end.m);
++  const miss = [to.x - from.x - end.p[0], to.y - from.y - end.p[1]];
++  const fix = cross(apply(end.m, FACE_NORMALS[face]), [0, 0, 1]); // the last fraction of a degree
++  const sink = half - end.p[2];
++  const tail = Math.min(24, frames.length - landed);
++  frames.forEach((f, i) => {
++    const k = Math.min(1, i / landed);
++    f.p[0] += from.x + miss[0] * k;
++    f.p[1] += from.y + miss[1] * k;
++    const e = Math.max(0, (i - (frames.length - 1 - tail)) / tail);
++    if (e > 0) {
++      f.m = multiply(rotation(fix.map((q) => q * e)), f.m);
++      f.p[2] += sink * e;
++    }
++  });
++}
++
++/**
++ * @param rest the restingPose() it waited in this turn
++ * @param from {x, y, z, m} where the die leaves the hand (ground x/y, height, orientation)
++ * @param to {x, y} where it should come to rest
++ * @param area {x0, x1, y0, y1} the clearing it should stay in once it has touched down
++ * @returns {{face:number, frames: {p:number[], m:number[]}[], knocks:number[][], ms:number}} one frame per 1/240 s
++ */
++export function planThrow({ half, rest, from, to, area, power, spin }) {
++  // Simulate a blank cube and glue the faces on afterwards: which of the 24 positions the die
++  // waited in then cannot influence the motion at all, so all six faces are exactly as likely.
++  const glued = multiply(rotation([0, 0, -REST_TURN]), rest);
++  const [a, b, c, d, e, f, g, h, i9] = glued;
++  const blank = multiply(from.m, [a, d, g, b, e, h, c, f, i9]);
++  const dx = to.x - from.x;
++  const dy = to.y - from.y;
++  const dist = Math.hypot(dx, dy);
++  const dir = dist > 20 ? [dx / dist, dy / dist] : [0.6, 0.8];
++  let best = null;
++  let go = Math.max(140, dist * 1.35);
++
++  // Take the first lively throw that stays in the clearing. This looks only at the path, never at
++  // the face, and the start position is random, so the odds stay even.
++  for (let i = 0; i < 16 && !(best?.faults === 0); i++) {
++    const jig = () => Math.random() * 2 - 1;
++    // Even a tap sends it up tumbling fast; a hard fling adds height and spin
++    const tumble = 24 + 5 * power + 3 * jig();
++    // Tumbling mostly sideways, now and then a little backwards: it lands and stays, not rolls on
++    const lean = (1.2 + 0.9 * Math.random()) * (Math.random() < 0.5 ? -1 : 1);
++    const ax = -dir[1] * Math.cos(lean) - dir[0] * Math.sin(lean);
++    const ay = dir[0] * Math.cos(lean) - dir[1] * Math.sin(lean);
++    const run = simulate({
++      half,
++      z: Math.max(from.z, half),
++      m: blank,
++      v: [dir[0] * go, dir[1] * go, 820 + 130 * power + 40 * jig()],
++      w: [ax * tumble + spin[0] * 0.35 + 3 * jig(), ay * tumble + spin[1] * 0.35 + 3 * jig(), 6 * jig()],
++    });
++    if (!run) continue;
++    const stop = run.frames[run.frames.length - 1].p;
++    const bend = Math.hypot(dx - stop[0], dy - stop[1]); // how far off target it was thrown
++    const reached = stop[0] * dir[0] + stop[1] * dir[1];
++    aim(run, half, from, to);
++    const out = run.frames.reduce((worst, { p }, k) => {
++      if (k < run.landed) return worst;
++      return Math.max(worst, area.x0 - p[0], p[0] - area.x1, area.y0 - p[1], p[1] - area.y1);
++    }, 0);
++    const turns = countTurns(run.frames);
++    const faults = Math.max(0, bend - 55) * 2 + Math.max(0, out - 14) + Math.max(0, 2.8 - turns) * 100 + Math.max(0, run.frames.length - 460);
++    if (!best || faults < best.faults) best = { ...run, turns, faults, bend };
++    if (dist > 20) go = Math.max(dist * 0.8, Math.min(dist * 2.2, go * (1 + 0.5 * (dist - reached) / dist))); // learn the range
++  }
++  if (!best) return null;
++  const { frames, knocks, turns, landed, bend } = best;
++  for (const fr of frames) fr.m = multiply(fr.m, glued);
++  const face = topFace(frames[frames.length - 1].m);
++  return { face, frames, knocks, turns, landed, bend, ms: Math.round((frames.length - 1) * DT * 1000) };
++}
