@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MASCOTS, MAX_PLAYERS, MIN_PLAYERS, getMascotById } from './data/mascots';
-import { TOPIC_PACKS, getLevelMeta, uiText } from './data/packs';
+import { LEVELS, TOPIC_PACKS, getLevelMeta, uiText } from './data/packs';
 import {
   clearSeenHistory,
   drawSmartCard,
@@ -1173,6 +1173,7 @@ export default function App() {
             metrics={metrics}
             gameMode={gameMode}
             progressionMode={progressionMode}
+            levelFilter={levelFilter}
             selectedPacks={selectedPacks}
             players={players}
             customCards={customCards}
@@ -1186,11 +1187,7 @@ export default function App() {
               setGameMode(next);
               soundEngine.playHop();
             }}
-            onTogglePace={() => {
-              if (gameMode === 'cards') return;
-              setProgressionMode((p) => (p === 'progressive' ? 'free' : 'progressive'));
-              soundEngine.playHop();
-            }}
+            onOpenDepthSheet={() => setOpenSheet('depth')}
             onOpenPlayersSheet={() => setOpenSheet('players')}
             onAddPlayer={() => {
               soundEngine.playHop();
@@ -1575,6 +1572,130 @@ export default function App() {
             </div>
           </div>
         )}
+
+        {/* === TOPIC DEPTH SHEET (Paper Style — Direct Lobby Level Picker) === */}
+        {openSheet === 'depth' && (() => {
+          const activeDepthKey =
+            gameMode === 'board' && progressionMode === 'progressive'
+              ? 'auto'
+              : String(levelFilter);
+          const totalCardsForDepth = getEligibleCards({
+            selectedPacks,
+            playerCount: players.length,
+            levelFilter: 'all',
+            customCards,
+          }).length;
+          const pickDepthAndClose = (key) => {
+            handleSelectDepth(key);
+            setOpenSheet(null);
+          };
+
+          return (
+            <div
+              className="paper-sheet-backdrop"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="depth-sheet-title"
+            >
+              <button
+                type="button"
+                className="paper-sheet-scrim"
+                aria-label={uiText(lang, '關閉話題深淺', 'Close topic depth')}
+                onClick={() => setOpenSheet(null)}
+              />
+              <div className="paper-sheet">
+                <div className="paper-sheet-head">
+                  <h2 id="depth-sheet-title" className="paper-sheet-title">
+                    {uiText(lang, '話題深淺', 'Topic Depth')}
+                  </h2>
+                  <button
+                    type="button"
+                    className="paper-sheet-close"
+                    onClick={() => setOpenSheet(null)}
+                    aria-label={uiText(lang, '關閉', 'Close')}
+                  >
+                    <CloseIcon />
+                  </button>
+                </div>
+
+                <div className="paper-sheet-scroll">
+                  <div className="paper-pack-grid">
+                    {gameMode === 'board' && (
+                      <button
+                        id="depth-opt-auto"
+                        type="button"
+                        className={`paper-pack-btn is-wide ${activeDepthKey === 'auto' ? 'is-selected' : ''}`}
+                        onClick={() => pickDepthAndClose('auto')}
+                      >
+                        <span className="paper-pack-name">
+                          {uiText(lang, '慢慢變深', 'Auto Warm-Up')}
+                        </span>
+                        <span className="paper-pack-meta">
+                          {activeDepthKey === 'auto' ? uiText(lang, '已選 · ', 'Selected · ') : ''}
+                          {uiText(lang, 'Lv.1 → 4 隨傾計進度自動升溫', 'Gradual Lv.1 → 4 warmth progression')}
+                        </span>
+                      </button>
+                    )}
+
+                    {LEVELS.map((lv) => {
+                      const isSel = activeDepthKey === String(lv.level);
+                      const countInLv = getEligibleCards({
+                        selectedPacks,
+                        playerCount: players.length,
+                        levelFilter: lv.level,
+                        customCards,
+                      }).length;
+
+                      return (
+                        <button
+                          key={lv.level}
+                          id={`depth-opt-${lv.level}`}
+                          type="button"
+                          className={`paper-pack-btn ${isSel ? 'is-selected' : ''}`}
+                          onClick={() => pickDepthAndClose(String(lv.level))}
+                        >
+                          <span className="paper-pack-name paper-depth-name">
+                            <span
+                              className="paper-depth-dot"
+                              style={{ background: lv.color }}
+                              aria-hidden="true"
+                            />
+                            <span>
+                              Lv.{lv.level} {uiText(lang, lv.shortZh, lv.shortEn)}
+                            </span>
+                          </span>
+                          <span className="paper-pack-meta">
+                            {isSel ? uiText(lang, '已選 · ', 'Selected · ') : ''}
+                            {countInLv} {uiText(lang, '張卡', 'cards')}
+                          </span>
+                        </button>
+                      );
+                    })}
+
+                    <button
+                      id="depth-opt-mixed"
+                      type="button"
+                      className={`paper-pack-btn is-wide ${activeDepthKey === 'mixed' ? 'is-selected' : ''}`}
+                      onClick={() => pickDepthAndClose('mixed')}
+                    >
+                      <span className="paper-pack-name">
+                        {uiText(lang, '隨機深淺', 'Mixed Levels')}
+                      </span>
+                      <span className="paper-pack-meta">
+                        {activeDepthKey === 'mixed' ? uiText(lang, '已選 · ', 'Selected · ') : ''}
+                        {uiText(
+                          lang,
+                          `Lv.1–4 混合抽卡 · ${totalCardsForDepth} 張卡`,
+                          `All Lv.1–4 mixed · ${totalCardsForDepth} cards`
+                        )}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* === REVERSE TARGET PICKER SHEET (Paper Style) === */}
         {openSheet === 'reverse' && (

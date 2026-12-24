@@ -22,6 +22,7 @@ export default function SetupScreen({
   metrics,
   gameMode,
   progressionMode,
+  levelFilter,
   selectedPacks,
   players,
   customCards,
@@ -31,7 +32,7 @@ export default function SetupScreen({
   matchPhase, // 'idle' | 'burn' | 'toss' | 'gone'
   activeLevel,
   onToggleMode,
-  onTogglePace,
+  onOpenDepthSheet,
   onOpenPlayersSheet,
   onAddPlayer,
   onOpenPacksSheet,
@@ -72,11 +73,15 @@ export default function SetupScreen({
       ? uiText(lang, '棋盤', 'Board')
       : uiText(lang, '純抽卡', 'Cards');
 
-  const isPaceDisabled = gameMode === 'cards';
-  const paceLabel =
-    gameMode === 'cards' || progressionMode === 'free'
-      ? uiText(lang, '自己揀深淺', 'Free Pick')
-      : uiText(lang, '慢慢變深', 'Auto Warm-Up');
+  let paceLabel;
+  if (gameMode === 'board' && progressionMode === 'progressive') {
+    paceLabel = uiText(lang, '慢慢變深', 'Auto Warm-Up');
+  } else if (levelFilter === 'mixed') {
+    paceLabel = uiText(lang, '隨機深淺', 'Mixed');
+  } else {
+    const lvNum = Number(levelFilter) || 1;
+    paceLabel = uiText(lang, `第 ${lvNum} 層`, `Lv.${lvNum}`);
+  }
 
   // Seat & fire geometry in live container coordinates
   const seats = getLobbySeats(players.length, metrics, isLandscape);
@@ -427,9 +432,9 @@ export default function SetupScreen({
               <button
                 id="lobby-pace-btn"
                 type="button"
-                className={`lobby-inline-btn ${isPaceDisabled ? 'is-locked' : ''}`}
-                onClick={onTogglePace}
-                disabled={isBusy || isPaceDisabled}
+                className="lobby-inline-btn"
+                onClick={onOpenDepthSheet}
+                disabled={isBusy}
               >
                 {paceLabel}
               </button>
@@ -464,9 +469,9 @@ export default function SetupScreen({
               <button
                 id="lobby-pace-btn"
                 type="button"
-                className={`lobby-inline-btn ${isPaceDisabled ? 'is-locked' : ''}`}
-                onClick={onTogglePace}
-                disabled={isBusy || isPaceDisabled}
+                className="lobby-inline-btn"
+                onClick={onOpenDepthSheet}
+                disabled={isBusy}
               >
                 {paceLabel}
               </button>
