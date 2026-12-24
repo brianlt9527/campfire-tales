@@ -22,7 +22,7 @@ export default function SetupScreen({
   metrics,
   gameMode,
   progressionMode,
-  levelFilter,
+  selectedLevels,
   selectedPacks,
   players,
   customCards,
@@ -74,13 +74,15 @@ export default function SetupScreen({
       : uiText(lang, '純抽卡', 'Cards');
 
   let paceLabel;
-  if (gameMode === 'board' && progressionMode === 'progressive') {
+  if (progressionMode === 'progressive') {
     paceLabel = uiText(lang, '慢慢變深', 'Auto Warm-Up');
-  } else if (levelFilter === 'mixed') {
+  } else if (!selectedLevels || selectedLevels.length >= 4) {
     paceLabel = uiText(lang, '隨機深淺', 'Mixed');
-  } else {
-    const lvNum = Number(levelFilter) || 1;
+  } else if (selectedLevels.length === 1) {
+    const lvNum = selectedLevels[0];
     paceLabel = uiText(lang, `第 ${lvNum} 層`, `Lv.${lvNum}`);
+  } else {
+    paceLabel = `Lv.${selectedLevels.join('+')}`;
   }
 
   // Seat & fire geometry in live container coordinates

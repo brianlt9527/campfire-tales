@@ -6,14 +6,45 @@ class CampfireSoundEngine {
   constructor() {
     this.ctx = null;
     this.enabled = true;
+    this.crackleEnabled = false;
+    this._crackleNodes = null;
+    this._crackleTimer = null;
+    this._stopFadeTimer = null;
+    this._visibilityBound = false;
+    this._onVisibilityChange = () => {
+      if (!this.crackleEnabled) return;
+      if (document.hidden) {
+        this._teardownCrackle(false);
+      } else {
+        this._startCrackle();
+      }
+    };
   }
 
   setEnabled(flag) {
     this.enabled = Boolean(flag);
   }
 
-  _ensureCtx() {
-    if (!this.enabled || typeof window === 'undefined') return null;
+  setCrackleEnabled(flag) {
+    const next = Boolean(flag);
+    if (next === this.crackleEnabled) return;
+    this.crackleEnabled = next;
+    if (next) {
+      this._bindVisibility();
+      this._startCrackle();
+    } else {
+      this._teardownCrackle(true);
+    }
+  }
+
+  _bindVisibility() {
+    if (this._visibilityBound || typeof document === 'undefined') return;
+    document.addEventListener('visibilitychange', this._onVisibilityChange);
+    this._visibilityBound = true;
+  }
+
+  _ensureCtx(ignoreSfxMute = false) {
+    if ((!ignoreSfxMute && !this.enabled) || typeof window === 'undefined') return null;
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return null;
     if (!this.ctx) {
@@ -23,6 +54,180 @@ class CampfireSoundEngine {
       this.ctx.resume().catch(() => {});
     }
     return this.ctx;
+  }
+
+  _startCrackle() {
+    if (this._crackleNodes || typeof window === 'undefined') return;
+    try {
+      if (this._stopFadeTimer) {
+        clearTimeout(this._stopFadeTimer);
+        this._stopFadeTimer = null;
+      }
+      const ctx = this._ensureCtx(true);
+      if (!ctx) return;
+
+      const sampleRate = ctx.sampleRate || 44100;
+      const master = ctx.createGain();
+      const now = ctx.currentTime;
+      master.gain.setValueAtTime(0.0001, now);
+      master.gain.linearRampToValueAtTime(1, now + 0.45);
+      master.connect(ctx.destination);
+
+      // 1. Warm brown-filtered low hearth bed (4s seamless loop)
+      const bedLen = Math.floor(sampleRate * 4);
+      const bedBuf = ctx.createBuffer(1, bedLen, sampleRate);
+      const bedData = bedBuf.getChannelData(0);
+      let lastOut = 0;
+      for (let i = 0; i < bedLen; i++) {
+        const white = Math.random() * 2 - 1;
+        lastOut = (lastOut + 0.025 * white) / 1.025;
+        bedData[i] = lastOut * 3.2;
+      }
+      // Smooth 40ms crossfade at loop seam to avoid click
+      const fadeSamples = Math.min(2048, Math.floor(bedLen * 0.05));
+      for (let i = 0; i < fadeSamples; i++) {
+        const t = i / fadeSamples;
+        bedData[bedLen - fadeSamples + i] =
+          bedData[bedLen - fadeSamples + i] * (1 - t) + bedData[i] * t;
+      }
+
+      const bedSrc = ctx.createBufferSource();
+      bedSrc.buffer = bedBuf;
+      bedSrc.loop = true;
+
+      const bedFilter = ctx.createBiquadFilter();
+      bedFilter.type = 'lowpass';
+      bedFilter.frequency.setValueAtTime(175, now);
+
+      const bedGain = ctx.createGain();
+      bedGain.gain.setValueAtTime(0.055, now);
+
+      // Gentle breathing LFO for warm flickering flame body
+      const lfo = ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(0.24, now);
+      const lfoGain = ctx.createGain();
+      lfoGain.gain.setValueAtTime(0.015, now);
+      lfo.connect(lfoGain);
+      lfoGain.connect(bedGain.gain);
+
+      bedSrc.connect(bedFilter);
+      bedFilter.connect(bedGain);
+      bedGain.connect(master);
+
+      // 2. Soft mid-flame whisper (bandpass ~620Hz)
+      const hissSrc = ctx.createBufferSource();
+      hissSrc.buffer = bedBuf;
+      hissSrc.loop = true;
+
+      const hissFilter = ctx.createBiquadFilter();
+      hissFilter.type = 'bandpass';
+      hissFilter.frequency.setValueAtTime(640, now);
+      hissFilter.Q.setValueAtTime(0.8, now);
+
+      const hissGain = ctx.createGain();
+      hissGain.gain.setValueAtTime(0.018, now);
+
+      hissSrc.connect(hissFilter);
+      hissFilter.connect(hissGain);
+      hissGain.connect(master);
+
+      bedSrc.start(now);
+      hissSrc.start(now);
+      lfo.start(now);
+
+      this._crackleNodes = { master, bedSrc, hissSrc, lfo };
+
+      // 3. Organic dry-wood crackles & ember pops
+      const schedulePop = () => {
+        if (!this.crackleEnabled || !this._crackleNodes) return;
+        const delayMs = 210 + Math.floor(Math.random() * 820);
+        this._crackleTimer = window.setTimeout(() => {
+          this._spawnCracklePop();
+          // Occasional double crackle
+          if (Math.random() < 0.28) {
+            window.setTimeout(() => this._spawnCracklePop(0.65), 40 + Math.floor(Math.random() * 65));
+          }
+          schedulePop();
+        }, delayMs);
+      };
+      schedulePop();
+    } catch {
+      // Ignore Web Audio errors on restricted/headless devices
+    }
+  }
+
+  _spawnCracklePop(scale = 1) {
+    if (!this.crackleEnabled || !this._crackleNodes || !this.ctx) return;
+    try {
+      const ctx = this.ctx;
+      if (ctx.state === 'suspended') return;
+      const now = ctx.currentTime;
+      const dur = 0.012 + Math.random() * 0.022;
+      const len = Math.max(64, Math.floor(ctx.sampleRate * dur));
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        const decay = Math.pow(1 - i / len, 2.2);
+        data[i] = (Math.random() * 2 - 1) * decay;
+      }
+
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1700 + Math.random() * 2800, now);
+      filter.Q.setValueAtTime(1.8 + Math.random() * 2.2, now);
+
+      const gain = ctx.createGain();
+      const peak = (0.032 + Math.random() * 0.055) * scale;
+      gain.gain.setValueAtTime(peak, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this._crackleNodes.master);
+      src.start(now);
+      src.stop(now + dur + 0.01);
+    } catch {
+      // Ignore
+    }
+  }
+
+  _teardownCrackle(smooth = true) {
+    if (this._crackleTimer) {
+      clearTimeout(this._crackleTimer);
+      this._crackleTimer = null;
+    }
+    const nodes = this._crackleNodes;
+    if (!nodes) return;
+    this._crackleNodes = null;
+
+    const cleanup = () => {
+      try {
+        nodes.bedSrc.stop();
+        nodes.hissSrc.stop();
+        nodes.lfo.stop();
+        nodes.master.disconnect();
+      } catch {
+        // Ignore already-stopped nodes
+      }
+    };
+
+    if (smooth && this.ctx) {
+      try {
+        const now = this.ctx.currentTime;
+        nodes.master.gain.cancelScheduledValues(now);
+        nodes.master.gain.setValueAtTime(nodes.master.gain.value || 0.001, now);
+        nodes.master.gain.linearRampToValueAtTime(0.0001, now + 0.3);
+        this._stopFadeTimer = window.setTimeout(cleanup, 340);
+        return;
+      } catch {
+        // Fallback immediate cleanup
+      }
+    }
+    cleanup();
   }
 
   haptic(pattern = 12) {

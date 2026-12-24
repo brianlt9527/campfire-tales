@@ -25,7 +25,7 @@ import BoardRing from './components/BoardRing';
 import CardStage from './components/CardStage';
 import { OthersDigRow, ResponderActionsRow } from './components/ActionBar';
 import CustomCardModal from './components/CustomCardModal';
-import { BackArrowIcon, CloseIcon, SettingsIcon } from './components/TileGlyph';
+import { BackArrowIcon, CloseIcon, SettingsIcon, UndoIcon } from './components/TileGlyph';
 
 function makeHand() {
   return { pass: 1, dig: 2, reverse: 1 };
@@ -68,6 +68,7 @@ function prefersReducedMotion() {
 export default function App() {
   const [lang, setLang] = useState('both'); // 'zh' | 'both' | 'en'
   const [soundOn, setSoundOn] = useState(true);
+  const [crackleOn, setCrackleOn] = useState(false);
   const [isOffline, setIsOffline] = useState(
     typeof navigator !== 'undefined' ? !navigator.onLine : false
   );
@@ -94,7 +95,7 @@ export default function App() {
   ]);
   const [players, setPlayers] = useState(() => makeDefaultPlayers(4));
   const [customCards, setCustomCards] = useState(() => loadCustomCards());
-  const [openSheet, setOpenSheet] = useState(null); // null | 'settings' | 'players' | 'packs' | 'custom' | 'reverse'
+  const [openSheet, setOpenSheet] = useState(null); // null | 'settings' | 'players' | 'packs' | 'depth' | 'custom' | 'reverse'
 
   // Ignition & Transition Animation State
   const [matchPhase, setMatchPhase] = useState('idle'); // 'idle' | 'burn' | 'toss' | 'gone'
@@ -108,7 +109,8 @@ export default function App() {
   const [boardTiles, setBoardTiles] = useState(() => generateProceduralBoard());
   const [currentPlayerIndex, setCurrentPlayerIndex] = useState(0);
   const [warmthPoints, setWarmthPoints] = useState(0);
-  const [levelFilter, setLevelFilter] = useState(1); // 1 | 2 | 3 | 4 | 'mixed'
+  const [selectedLevels, setSelectedLevels] = useState(() => [1]); // sorted non-empty subset of [1, 2, 3, 4]
+  const [undoStack, setUndoStack] = useState([]);
 
   const [diceValue, setDiceValue] = useState(1);
   const [showDie, setShowDie] = useState(false);
@@ -171,6 +173,14 @@ export default function App() {
   useEffect(() => {
     soundEngine.setEnabled(soundOn);
   }, [soundOn]);
+
+  useEffect(() => {
+    soundEngine.setCrackleEnabled(crackleOn);
+  }, [crackleOn]);
+
+  useEffect(() => () => {
+    soundEngine.setCrackleEnabled(false);
+  }, []);
 
   useEffect(() => {
     const goOnline = () => setIsOffline(false);
@@ -239,24 +249,29 @@ export default function App() {
     [frameSize.w, frameSize.h, isLandscape]
   );
 
-  const isProgressiveBoard = gameMode === 'board' && progressionMode === 'progressive';
+  const isProgressive = progressionMode === 'progressive';
+  const isProgressiveBoard = gameMode === 'board' && isProgressive;
+  const activeLevelFilter = useMemo(
+    () => (selectedLevels.length >= 4 ? 'mixed' : selectedLevels),
+    [selectedLevels]
+  );
 
   const activeLevel = useMemo(() => {
     if (screen === 'play' && activeCard?.level && (showBoardCardView || gameMode === 'cards' || isLandscape)) {
       return activeCard.level;
     }
-    if (isProgressiveBoard) return warmthToLevel(warmthPoints);
-    if (levelFilter === 'mixed') return 2;
-    return Number(levelFilter) || 1;
+    if (isProgressive) return warmthToLevel(warmthPoints);
+    if (selectedLevels.length >= 4) return 2;
+    return selectedLevels[0] || 1;
   }, [
     screen,
     activeCard,
     showBoardCardView,
     gameMode,
     isLandscape,
-    isProgressiveBoard,
+    isProgressive,
     warmthPoints,
-    levelFilter,
+    selectedLevels,
   ]);
 
   const themeLevel = screen === 'setup' && !lit ? 0 : activeLevel;
@@ -387,7 +402,7 @@ export default function App() {
   const pullTopicCard = useCallback(
     (overrideLevel = null, note = null, preserveResponder = false) => {
       const targetLevel =
-        overrideLevel ?? (isProgressiveBoard ? warmthToLevel(warmthPoints) : levelFilter);
+        overrideLevel ?? (isProgressive ? warmthToLevel(warmthPoints) : activeLevelFilter);
 
       const card = drawSmartCard({
         selectedPacks,
@@ -418,9 +433,9 @@ export default function App() {
       return card;
     },
     [
-      isProgressiveBoard,
+      isProgressive,
       warmthPoints,
-      levelFilter,
+      activeLevelFilter,
       selectedPacks,
       players.length,
       sessionDrawnIds,
@@ -470,6 +485,7 @@ export default function App() {
       setBoardTiles(generateProceduralBoard());
       setCurrentPlayerIndex(0);
       setWarmthPoints(0);
+      setUndoStack([]);
       setTurnRolled(false);
       setShowBoardCardView(false);
       setIsRolling(false);
@@ -495,7 +511,7 @@ export default function App() {
         const firstCard = drawSmartCard({
           selectedPacks,
           playerCount: sanitizedPlayers.length,
-          levelFilter: levelFilter || 1,
+          levelFilter: isProgressive ? 1 : activeLevelFilter,
           sessionDrawnIds: [],
           lastPack: null,
           customCards,
@@ -542,7 +558,18 @@ export default function App() {
         });
       }
     },
-    [players, gameMode, selectedPacks, levelFilter, customCards, metrics.scale, after, lang, showToast]
+    [
+      players,
+      gameMode,
+      selectedPacks,
+      isProgressive,
+      activeLevelFilter,
+      customCards,
+      metrics.scale,
+      after,
+      lang,
+      showToast,
+    ]
   );
 
   // === Matchstick Strike Ignition Sequence (PLAN.md §5) ===
@@ -616,11 +643,12 @@ export default function App() {
     setBounceCount(0);
     setLeaping(false);
     setWarmthPoints(0);
+    setUndoStack([]);
     setCurrentPlayerIndex(0);
     setPlayers((prev) => prev.map((p) => ({ ...p, position: 0, hand: makeHand() })));
   };
 
-  // === Settings Sheet Handlers ===
+  // === Settings & Depth Sheet Handlers ===
   const handleSelectMode = (nextMode) => {
     if (nextMode === gameMode) return;
     clearAllTimers();
@@ -638,15 +666,12 @@ export default function App() {
     setHoppingPlayerId(null);
     setCardMotion('idle');
     setLeaping(false);
+    setUndoStack([]);
     setGameMode(nextMode);
     soundEngine.playCardFlip();
 
     if (nextMode === 'cards') {
-      const cardLevel =
-        progressionMode === 'progressive' ? warmthToLevel(warmthPoints) : levelFilter;
-      if (progressionMode === 'progressive') {
-        setLevelFilter(cardLevel);
-      }
+      const cardLevel = isProgressive ? warmthToLevel(warmthPoints) : activeLevelFilter;
       if (screen === 'play' && !activeCard) {
         const drawn = pullTopicCard(cardLevel);
         if (drawn) {
@@ -675,28 +700,59 @@ export default function App() {
       setEnteringPlay(false);
       setBusy(false);
     }
-    if (depthKey === 'auto') {
-      setProgressionMode('progressive');
-      return;
-    }
-    const nextFilter = depthKey === 'mixed' ? 'mixed' : Number(depthKey);
-    if (gameMode === 'board') {
-      setProgressionMode('free');
-    }
-    setLevelFilter(nextFilter);
-    if (screen === 'play' && gameMode === 'cards' && activeCard) {
+
+    const redrawCardIfNeeded = (targetFilter, forceRedraw = false) => {
+      if (screen !== 'play' || gameMode !== 'cards' || !activeCard) return;
+      const stillMatches =
+        !forceRedraw &&
+        (targetFilter === 'mixed' ||
+          (Array.isArray(targetFilter)
+            ? targetFilter.includes(Number(activeCard.level))
+            : Number(activeCard.level) === Number(targetFilter)));
+      if (stillMatches) return;
       clearAllTimers();
       setMatchPhase('idle');
       setLeavingLobby(false);
       setEnteringPlay(false);
       setBusy(false);
-      pullTopicCard(nextFilter);
+      pullTopicCard(targetFilter);
       if (!prefersReducedMotion()) {
         setCardMotion('deal');
         setMotionKey((k) => k + 1);
         after(600, () => setCardMotion('idle'));
       }
+    };
+
+    if (depthKey === 'auto') {
+      setProgressionMode('progressive');
+      redrawCardIfNeeded(warmthToLevel(warmthPoints), false);
+      return;
     }
+
+    if (depthKey === 'mixed') {
+      setProgressionMode('free');
+      setSelectedLevels([1, 2, 3, 4]);
+      redrawCardIfNeeded('mixed', true);
+      return;
+    }
+
+    const lv = Number(depthKey);
+    let nextLevels;
+    if (progressionMode === 'progressive' || selectedLevels.length >= 4) {
+      // Coming from Auto or Mixed -> start clean with the tapped level
+      nextLevels = [lv];
+    } else if (selectedLevels.includes(lv)) {
+      // Multi-select toggle OFF (keep at least 1 level selected)
+      nextLevels =
+        selectedLevels.length > 1 ? selectedLevels.filter((x) => x !== lv) : selectedLevels;
+    } else {
+      // Multi-select toggle ON (e.g. Lv.1+2 or Lv.3+4)
+      nextLevels = [...selectedLevels, lv].sort((a, b) => a - b);
+    }
+
+    setProgressionMode('free');
+    setSelectedLevels(nextLevels);
+    redrawCardIfNeeded(nextLevels.length >= 4 ? 'mixed' : nextLevels, false);
   };
 
   const handleManualStoke = () => {
@@ -713,7 +769,7 @@ export default function App() {
   const resolveLandedTile = (pIndex, finalPos, instant = false) => {
     const tile = boardTiles[finalPos];
     const landedPlayer = players[pIndex];
-    const currLv = isProgressiveBoard ? warmthToLevel(warmthPoints) : levelFilter;
+    const currLv = isProgressive ? warmthToLevel(warmthPoints) : activeLevelFilter;
 
     // Compute exact rise origin vector from the landed tile to the card center
     const [tx, ty] = isLandscape
@@ -752,18 +808,22 @@ export default function App() {
       setWarmthPoints(nextWarmth);
       triggerPuff();
       soundEngine.playStokeFire();
-      const boostedLv = isProgressiveBoard
+      const boostedLv = isProgressive
         ? warmthToLevel(nextWarmth)
-        : levelFilter === 'mixed'
+        : selectedLevels.length >= 4
           ? 'mixed'
-          : Math.min(4, Number(levelFilter) + 1);
+          : Math.min(4, Math.max(...selectedLevels) + 1);
       pullTopicCard(
         boostedLv,
         { zh: '加柴升溫，營火更旺', en: 'Fire stoked (+2 warmth)' },
         false
       );
     } else if (tile.type === 'star') {
-      const deeper = currLv === 'mixed' ? 4 : Math.min(4, Number(currLv) + 1);
+      const deeper = isProgressive
+        ? Math.min(4, warmthToLevel(warmthPoints) + 1)
+        : selectedLevels.length >= 4
+          ? 4
+          : Math.min(4, Math.max(...selectedLevels) + 1);
       soundEngine.playDigDeeper();
       pullTopicCard(
         deeper,
@@ -855,11 +915,30 @@ export default function App() {
     );
   };
 
+  const captureTurnSnapshot = () => ({
+    activeCard,
+    cardKind,
+    specialNote,
+    digDeeperPrompt,
+    currentPlayerIndex,
+    reversedToPlayerId,
+    previousResponderId,
+    bounceCount,
+    warmthPoints,
+    players: players.map((p) => ({ ...p, hand: { ...p.hand } })),
+    turnRolled,
+    showBoardCardView,
+    landedTileIndex,
+  });
+
   // === Action 1: Burn Card ("燒咗佢" — 0.95s burn + 0.6s deal) ===
   const handleBurnCard = () => {
     if (busy || !activeCard) return;
     if (!unlimitedActions && responderHand.pass <= 0) return;
     clearAllTimers();
+
+    const snap = captureTurnSnapshot();
+    setUndoStack((prev) => [...prev.slice(-4), snap]);
 
     if (!unlimitedActions) spendHandCard(activeResponderId, 'pass');
     soundEngine.playCardFlip();
@@ -955,17 +1034,32 @@ export default function App() {
     if (busy || !activeCard) return;
     clearAllTimers();
 
+    const snap = captureTurnSnapshot();
+
     const finishTurn = () => {
+      setUndoStack((prev) => [...prev.slice(-4), snap]);
+
       const nextIdx = (currentPlayerIndex + 1) % players.length;
       setCurrentPlayerIndex(nextIdx);
 
-      if (isProgressiveBoard) {
+      let nextWarmth = warmthPoints;
+      if (isProgressive) {
         const prevLv = warmthToLevel(warmthPoints);
-        const nextWarmth = warmthPoints + 1;
+        nextWarmth = warmthPoints + 1;
         setWarmthPoints(nextWarmth);
         const nextLv = warmthToLevel(nextWarmth);
         if (nextLv > prevLv) {
           soundEngine.playStokeFire();
+          if (gameMode === 'cards') {
+            const lvMeta = getLevelMeta(nextLv);
+            showToast(
+              uiText(
+                lang,
+                `營火升溫 · 第 ${nextLv} 層 ${lvMeta.shortZh}`,
+                `Fire warmed · Lv.${nextLv} ${lvMeta.shortEn}`
+              )
+            );
+          }
         }
       }
 
@@ -984,7 +1078,8 @@ export default function App() {
         triggerPuff();
         setBusy(false);
       } else {
-        pullTopicCard(null, null, false);
+        const nextCardLevel = isProgressive ? warmthToLevel(nextWarmth) : activeLevelFilter;
+        pullTopicCard(nextCardLevel, null, false);
         if (prefersReducedMotion()) {
           setCardMotion('idle');
           setBusy(false);
@@ -1009,6 +1104,48 @@ export default function App() {
     setMotionKey((k) => k + 1);
     soundEngine.playCardFlip();
     after(580, finishTurn);
+  };
+
+  // === Undo Previous Card ("上一題" — restores accidental Done / Burn cleanly) ===
+  const handleUndoCard = () => {
+    if (busy || undoStack.length === 0) return;
+    clearAllTimers();
+    const snap = undoStack[undoStack.length - 1];
+    setUndoStack((prev) => prev.slice(0, -1));
+
+    setPlayers(snap.players);
+    setCurrentPlayerIndex(snap.currentPlayerIndex);
+    setWarmthPoints(snap.warmthPoints);
+    setActiveCard(snap.activeCard);
+    setCardKind(snap.cardKind);
+    setSpecialNote(snap.specialNote);
+    setDigDeeperPrompt(snap.digDeeperPrompt);
+    setReversedToPlayerId(snap.reversedToPlayerId);
+    setPreviousResponderId(snap.previousResponderId);
+    setBounceCount(snap.bounceCount);
+    setLeaping(false);
+    setTurnRolled(snap.turnRolled);
+    setShowBoardCardView(snap.showBoardCardView);
+    setLandedTileIndex(snap.landedTileIndex);
+    setIsRolling(false);
+    setShowDie(false);
+    setHoppingPlayerId(null);
+
+    soundEngine.playCardFlip();
+    showToast(uiText(lang, '已返去上一題', 'Restored previous card'));
+
+    if (prefersReducedMotion()) {
+      setCardMotion('idle');
+      setBusy(false);
+    } else {
+      setBusy(true);
+      setCardMotion('deal');
+      setMotionKey((k) => k + 1);
+      after(600, () => {
+        setCardMotion('idle');
+        setBusy(false);
+      });
+    }
   };
 
   const levelMeta = getLevelMeta(activeLevel);
@@ -1106,33 +1243,51 @@ export default function App() {
           <SettingsIcon />
         </button>
 
-        {/* In-game Top Bar (Back + Level Name Pill) */}
+        {/* In-game Top Bar (Back + Undo Previous Card + Level Name Pill) */}
         {screen === 'play' && (
           <div className={`paper-play-topbar ${isLandscape ? 'is-landscape' : ''}`}>
-            <button
-              id="back-nav-btn"
-              type="button"
-              className="paper-round-btn"
-              style={{
-                animation: enteringPlay
-                  ? 'inDn 0.45s 0.85s cubic-bezier(.2,.9,.3,1.2) both'
-                  : 'none',
-              }}
-              onClick={() => {
-                if (gameMode === 'board' && showBoardCardView && !isLandscape) {
-                  setShowBoardCardView(false);
-                } else {
-                  handleReturnHome();
+            <div className="paper-topbar-left">
+              <button
+                id="back-nav-btn"
+                type="button"
+                className="paper-round-btn"
+                style={{
+                  animation: enteringPlay
+                    ? 'inDn 0.45s 0.85s cubic-bezier(.2,.9,.3,1.2) both'
+                    : 'none',
+                }}
+                onClick={() => {
+                  if (gameMode === 'board' && showBoardCardView && !isLandscape) {
+                    setShowBoardCardView(false);
+                  } else {
+                    handleReturnHome();
+                  }
+                }}
+                aria-label={
+                  gameMode === 'board' && showBoardCardView && !isLandscape
+                    ? uiText(lang, '返回棋盤', 'Back to board')
+                    : uiText(lang, '返回大堂', 'Back to lobby')
                 }
-              }}
-              aria-label={
-                gameMode === 'board' && showBoardCardView && !isLandscape
-                  ? uiText(lang, '返回棋盤', 'Back to board')
-                  : uiText(lang, '返回大堂', 'Back to lobby')
-              }
-            >
-              <BackArrowIcon />
-            </button>
+              >
+                <BackArrowIcon />
+              </button>
+
+              {undoStack.length > 0 && (
+                <button
+                  id="undo-card-btn"
+                  type="button"
+                  className="paper-undo-btn"
+                  disabled={busy}
+                  onClick={handleUndoCard}
+                  aria-label={uiText(lang, '返上一題', 'Undo previous card')}
+                >
+                  <UndoIcon size={16} />
+                  <span className="paper-undo-label">
+                    {uiText(lang, '上一題', 'Undo')}
+                  </span>
+                </button>
+              )}
+            </div>
 
             {(!isLandscape || gameMode === 'cards') && (
               <div
@@ -1173,7 +1328,7 @@ export default function App() {
             metrics={metrics}
             gameMode={gameMode}
             progressionMode={progressionMode}
-            levelFilter={levelFilter}
+            selectedLevels={selectedLevels}
             selectedPacks={selectedPacks}
             players={players}
             customCards={customCards}
@@ -1423,8 +1578,9 @@ export default function App() {
             lang={lang}
             gameMode={gameMode}
             progressionMode={progressionMode}
-            levelFilter={levelFilter}
+            selectedLevels={selectedLevels}
             soundOn={soundOn}
+            crackleOn={crackleOn}
             isPhysicalLandscape={isPhysicalLandscape}
             forceLandscape={forceLandscape}
             isOffline={isOffline}
@@ -1433,6 +1589,7 @@ export default function App() {
             onSelectDepth={handleSelectDepth}
             onSelectLang={handleSelectLang}
             onSelectSound={(nextOn) => setSoundOn(nextOn)}
+            onSelectCrackle={(nextOn) => setCrackleOn(nextOn)}
             onSelectOrientation={(nextLandscape) => {
               soundEngine.playHop();
               setForceLandscape(nextLandscape);
@@ -1573,22 +1730,38 @@ export default function App() {
           </div>
         )}
 
-        {/* === TOPIC DEPTH SHEET (Paper Style — Direct Lobby Level Picker) === */}
+        {/* === TOPIC DEPTH SHEET (Paper Style — Progressive & Multi-Select Lv Picker) === */}
         {openSheet === 'depth' && (() => {
-          const activeDepthKey =
-            gameMode === 'board' && progressionMode === 'progressive'
-              ? 'auto'
-              : String(levelFilter);
+          const isAutoActive = progressionMode === 'progressive';
+          const isMixedActive = !isAutoActive && selectedLevels.length >= 4;
           const totalCardsForDepth = getEligibleCards({
             selectedPacks,
             playerCount: players.length,
             levelFilter: 'all',
             customCards,
           }).length;
-          const pickDepthAndClose = (key) => {
-            handleSelectDepth(key);
-            setOpenSheet(null);
-          };
+          const selectedEligibleCount = getEligibleCards({
+            selectedPacks,
+            playerCount: players.length,
+            levelFilter: isAutoActive ? 'all' : activeLevelFilter,
+            customCards,
+          }).length;
+
+          let doneSummaryZh;
+          let doneSummaryEn;
+          if (isAutoActive) {
+            doneSummaryZh = '慢慢變深 · 完成';
+            doneSummaryEn = 'Auto Warm-Up · Done';
+          } else if (isMixedActive) {
+            doneSummaryZh = `隨機深淺（${totalCardsForDepth} 張卡）· 完成`;
+            doneSummaryEn = `Mixed (${totalCardsForDepth} Cards) · Done`;
+          } else if (selectedLevels.length === 1) {
+            doneSummaryZh = `第 ${selectedLevels[0]} 層（${selectedEligibleCount} 張卡）· 完成`;
+            doneSummaryEn = `Lv.${selectedLevels[0]} (${selectedEligibleCount} Cards) · Done`;
+          } else {
+            doneSummaryZh = `Lv.${selectedLevels.join('+')}（${selectedEligibleCount} 張卡）· 完成`;
+            doneSummaryEn = `Lv.${selectedLevels.join('+')} (${selectedEligibleCount} Cards) · Done`;
+          }
 
           return (
             <div
@@ -1620,25 +1793,39 @@ export default function App() {
 
                 <div className="paper-sheet-scroll">
                   <div className="paper-pack-grid">
-                    {gameMode === 'board' && (
-                      <button
-                        id="depth-opt-auto"
-                        type="button"
-                        className={`paper-pack-btn is-wide ${activeDepthKey === 'auto' ? 'is-selected' : ''}`}
-                        onClick={() => pickDepthAndClose('auto')}
-                      >
-                        <span className="paper-pack-name">
-                          {uiText(lang, '慢慢變深', 'Auto Warm-Up')}
-                        </span>
-                        <span className="paper-pack-meta">
-                          {activeDepthKey === 'auto' ? uiText(lang, '已選 · ', 'Selected · ') : ''}
-                          {uiText(lang, 'Lv.1 → 4 隨傾計進度自動升溫', 'Gradual Lv.1 → 4 warmth progression')}
-                        </span>
-                      </button>
-                    )}
+                    <button
+                      id="depth-opt-auto"
+                      type="button"
+                      className={`paper-pack-btn is-wide ${isAutoActive ? 'is-selected' : ''}`}
+                      onClick={() => {
+                        handleSelectDepth('auto');
+                        setOpenSheet(null);
+                      }}
+                    >
+                      <span className="paper-pack-name">
+                        {uiText(lang, '慢慢變深', 'Auto Warm-Up')}
+                      </span>
+                      <span className="paper-pack-meta">
+                        {isAutoActive ? uiText(lang, '已選 · ', 'Selected · ') : ''}
+                        {uiText(
+                          lang,
+                          'Lv.1 → 4 每傾幾題自動升溫',
+                          'Gradual Lv.1 → 4 warmth progression'
+                        )}
+                      </span>
+                    </button>
+
+                    <div className="paper-depth-hint">
+                      {uiText(
+                        lang,
+                        '自選指定層數（可複選多過一個 Lv，例如 Lv.1+2）',
+                        'Pick specific levels (tap multiple to mix, e.g. Lv.1+2)'
+                      )}
+                    </div>
 
                     {LEVELS.map((lv) => {
-                      const isSel = activeDepthKey === String(lv.level);
+                      const isSel =
+                        !isAutoActive && !isMixedActive && selectedLevels.includes(lv.level);
                       const countInLv = getEligibleCards({
                         selectedPacks,
                         playerCount: players.length,
@@ -1652,7 +1839,7 @@ export default function App() {
                           id={`depth-opt-${lv.level}`}
                           type="button"
                           className={`paper-pack-btn ${isSel ? 'is-selected' : ''}`}
-                          onClick={() => pickDepthAndClose(String(lv.level))}
+                          onClick={() => handleSelectDepth(String(lv.level))}
                         >
                           <span className="paper-pack-name paper-depth-name">
                             <span
@@ -1675,14 +1862,17 @@ export default function App() {
                     <button
                       id="depth-opt-mixed"
                       type="button"
-                      className={`paper-pack-btn is-wide ${activeDepthKey === 'mixed' ? 'is-selected' : ''}`}
-                      onClick={() => pickDepthAndClose('mixed')}
+                      className={`paper-pack-btn is-wide ${isMixedActive ? 'is-selected' : ''}`}
+                      onClick={() => {
+                        handleSelectDepth('mixed');
+                        setOpenSheet(null);
+                      }}
                     >
                       <span className="paper-pack-name">
-                        {uiText(lang, '隨機深淺', 'Mixed Levels')}
+                        {uiText(lang, '隨機深淺（全部 4 層）', 'Mixed (All 4 Levels)')}
                       </span>
                       <span className="paper-pack-meta">
-                        {activeDepthKey === 'mixed' ? uiText(lang, '已選 · ', 'Selected · ') : ''}
+                        {isMixedActive ? uiText(lang, '已選 · ', 'Selected · ') : ''}
                         {uiText(
                           lang,
                           `Lv.1–4 混合抽卡 · ${totalCardsForDepth} 張卡`,
@@ -1692,6 +1882,15 @@ export default function App() {
                     </button>
                   </div>
                 </div>
+
+                <button
+                  id="depth-sheet-done-btn"
+                  type="button"
+                  className="paper-sheet-primary"
+                  onClick={() => setOpenSheet(null)}
+                >
+                  {uiText(lang, doneSummaryZh, doneSummaryEn)}
+                </button>
               </div>
             </div>
           );

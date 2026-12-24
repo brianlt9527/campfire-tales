@@ -13,8 +13,9 @@ export default function SettingsSheet({
   lang,
   gameMode,
   progressionMode,
-  levelFilter,
+  selectedLevels,
   soundOn,
+  crackleOn,
   isPhysicalLandscape,
   forceLandscape,
   isOffline,
@@ -23,31 +24,25 @@ export default function SettingsSheet({
   onSelectDepth,
   onSelectLang,
   onSelectSound,
+  onSelectCrackle,
   onSelectOrientation,
   onClose,
 }) {
-  const depthOptions =
-    gameMode === 'board'
-      ? [
-          { key: 'auto', label: uiText(lang, '自動', 'Auto') },
-          { key: '1', label: '1' },
-          { key: '2', label: '2' },
-          { key: '3', label: '3' },
-          { key: '4', label: '4' },
-          { key: 'mixed', label: uiText(lang, '隨機', 'Mix') },
-        ]
-      : [
-          { key: '1', label: '1' },
-          { key: '2', label: '2' },
-          { key: '3', label: '3' },
-          { key: '4', label: '4' },
-          { key: 'mixed', label: uiText(lang, '隨機', 'Mix') },
-        ];
+  const depthOptions = [
+    { key: 'auto', label: uiText(lang, '自動', 'Auto') },
+    { key: '1', label: '1' },
+    { key: '2', label: '2' },
+    { key: '3', label: '3' },
+    { key: '4', label: '4' },
+    { key: 'mixed', label: uiText(lang, '隨機', 'Mix') },
+  ];
 
-  const activeDepthKey =
-    gameMode === 'board' && progressionMode === 'progressive'
-      ? 'auto'
-      : String(levelFilter);
+  const isDepthActive = (key) => {
+    if (key === 'auto') return progressionMode === 'progressive';
+    if (progressionMode === 'progressive') return false;
+    if (key === 'mixed') return selectedLevels.length === 4;
+    return selectedLevels.length < 4 && selectedLevels.includes(Number(key));
+  };
 
   const offlineLine = isOffline
     ? uiText(lang, '離線中', 'Offline mode')
@@ -97,20 +92,18 @@ export default function SettingsSheet({
             </div>
           </div>
 
-          {/* 2. Topic Depth */}
+          {/* 2. Topic Depth (Auto Warm-Up works in both Board & Cards; 1-4 support multi-select) */}
           <div className="paper-setting-group">
             <div className="paper-setting-label">
-              {uiText(lang, '話題深淺', 'Topic Depth')}
+              {uiText(lang, '話題深淺（1–4 可複選）', 'Topic Depth (1–4 multi-select)')}
             </div>
-            <div
-              className={`paper-opt-grid ${gameMode === 'board' ? 'cols-6' : 'cols-5'}`}
-            >
+            <div className="paper-opt-grid cols-6">
               {depthOptions.map((opt) => (
                 <button
                   key={opt.key}
                   id={`set-depth-${opt.key}`}
                   type="button"
-                  className={`paper-opt-btn ${activeDepthKey === opt.key ? 'is-active' : ''}`}
+                  className={`paper-opt-btn ${isDepthActive(opt.key) ? 'is-active' : ''}`}
                   onClick={() => onSelectDepth(opt.key)}
                 >
                   {opt.label}
@@ -152,9 +145,9 @@ export default function SettingsSheet({
             </div>
           </div>
 
-          {/* 4. Sound */}
+          {/* 4. Sound Effects */}
           <div className="paper-setting-group">
-            <div className="paper-setting-label">{uiText(lang, '聲音', 'Sound')}</div>
+            <div className="paper-setting-label">{uiText(lang, '音效', 'Sound Effects')}</div>
             <div className="paper-opt-grid cols-2">
               <button
                 id="set-sound-on"
@@ -169,6 +162,31 @@ export default function SettingsSheet({
                 type="button"
                 className={`paper-opt-btn ${!soundOn ? 'is-active' : ''}`}
                 onClick={() => onSelectSound(false)}
+              >
+                {uiText(lang, '熄', 'Off')}
+              </button>
+            </div>
+          </div>
+
+          {/* 4b. Ambient Campfire Crackle (Independent Offline Web Audio Synth) */}
+          <div className="paper-setting-group">
+            <div className="paper-setting-label">
+              {uiText(lang, '營火柴火聲', 'Campfire Crackle')}
+            </div>
+            <div className="paper-opt-grid cols-2">
+              <button
+                id="set-crackle-on"
+                type="button"
+                className={`paper-opt-btn ${crackleOn ? 'is-active' : ''}`}
+                onClick={() => onSelectCrackle(true)}
+              >
+                {uiText(lang, '開', 'On')}
+              </button>
+              <button
+                id="set-crackle-off"
+                type="button"
+                className={`paper-opt-btn ${!crackleOn ? 'is-active' : ''}`}
+                onClick={() => onSelectCrackle(false)}
               >
                 {uiText(lang, '熄', 'Off')}
               </button>

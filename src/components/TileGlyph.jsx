@@ -146,3 +146,23 @@ export function CloseIcon({ color = '#2A1B18', size = 20 }) {
     </svg>
   );
 }
+
+export function UndoIcon({ color = '#FFF1D6', size = 18 } = {}) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={color}
+      strokeWidth="2.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      style={{ display: 'block' }}
+    >
+      <path d="M9 14L4 9l5-5" />
+      <path d="M20 20v-5a6 6 0 0 0-6-6H4" />
+    </svg>
+  );
+}

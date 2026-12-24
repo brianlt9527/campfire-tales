@@ -102,7 +102,9 @@ export function getEligibleCards({
     const levelMatch =
       levelFilter === 'all' || levelFilter === 'mixed'
         ? true
-        : Number(card.level) === Number(levelFilter);
+        : Array.isArray(levelFilter)
+          ? levelFilter.includes(Number(card.level))
+          : Number(card.level) === Number(levelFilter);
     return packMatch && playerMatch && levelMatch;
   });
 }
