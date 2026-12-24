@@ -1,0 +1,526 @@
+diff --git a/src/App.jsx b/src/App.jsx
+index 8c3c2b3..98ade8f 100644
+--- a/src/App.jsx
++++ b/src/App.jsx
+@@ -1031,7 +1031,7 @@ export default function App() {
+ 
+     // The simulated throw decides the face, like a real die
+     const vx = Number.isFinite(gesture?.vx) ? gesture.vx : 0;
+-    const vy = Number.isFinite(gesture?.vy) ? gesture.vy : -0.6;
++    const vy = Number.isFinite(gesture?.vy) ? gesture.vy : 0;
+     const instant = prefersReducedMotion();
+     const path = dicePlanRef.current?.(vx, vy) || null;
+     const face = path ? path.face : rollFaceIndex();
+@@ -1048,7 +1048,11 @@ export default function App() {
+ 
+     if (result === 'pick') {
+       if (instant) setChoosing(true);
+-      else after(ms + 150, () => setChoosing(true));
++      else {
++        // Clear the die away first, it may be lying on one of the tiles
++        after(ms + 450, () => setRoll((r) => r && { ...r, stowed: true }));
++        after(ms + 650, () => setChoosing(true));
++      }
+     } else if (result === 'all') {
+       if (instant) startEveryone(true);
+       else {
+diff --git a/src/components/BoardRing.jsx b/src/components/BoardRing.jsx
+index 90e560d..c2bffe3 100644
+--- a/src/components/BoardRing.jsx
++++ b/src/components/BoardRing.jsx
+@@ -8,7 +8,7 @@ import {
+   getPortraitBoardPoint,
+ } from '../utils/layoutMath';
+ import { TILE_STYLES } from '../utils/tileStyles';
+-import { DIE_FACES } from '../utils/dice';
++import { DIE_FACES, DIE_FLAT } from '../utils/dice';
+ import DiceThrow from './DiceThrow';
+ import CampfireFlame, { CampfireGlow } from './CampfireFlame';
+ import { TileGlyph } from './TileGlyph';
+@@ -217,6 +217,21 @@ export default function BoardRing({
+   // 你話事: the four tiles ahead
+   const stepsTo = (pos) => (pos - (activePlayer?.position || 0) + tiles.length) % tiles.length;
+   const isPick = (pos) => choosing && stepsTo(pos) >= 1 && stepsTo(pos) <= 4;
++  // The result pops up over the die, wherever it stopped (below it when there is no room above);
++  // 你話事 speaks from the middle so it never hides a tile you could pick
++  const dieEnd = roll?.path?.frames.at(-1).p;
++  const dieY = dieEnd ? dieEnd[1] * s * DIE_FLAT : 0;
++  const labelAbove = dieY > 190 * s;
++  const rollLabelAt =
++    dieEnd && rolled !== 'pick'
++      ? {
++          left: isLandscape
++            ? `clamp(104px, ${dieEnd[0] * s}px, ${metrics.x(408) - 104}px)`
++            : `clamp(118px, ${dieEnd[0] * s}px, calc(100% - 118px))`,
++          top: labelAbove ? dieY - metrics.sz(66) : dieY + metrics.sz(24),
++          '--up': labelAbove ? '-100%' : '0%',
++        }
++      : { left: metrics.x(isLandscape ? 208 : 195), top: metrics.y(isLandscape ? 226 : 470) };
+   const showRollLabel = Boolean(roll?.landed) && showDie && (choosing || (!hoppingPlayerId && landedTileIndex < 0 && activePlayer && rolled !== 'pick'));
+ 
+   const stokeDisabled = busy || Boolean(finale) || (activeLevel >= 4 && !canClose);
+@@ -503,7 +518,7 @@ export default function BoardRing({
+           key={`${roll.id}-${choosing}`}
+           className="board-roll-label"
+           role="status"
+-          style={{ left: metrics.x(isLandscape ? 236 : 195), top: metrics.y(isLandscape ? 268 : 526) - Math.max(40, metrics.sz(isLandscape ? 50 : 58)) * 0.95 }}
++          style={rollLabelAt}
+         >
+           {rolled === 'pick' ? (
+             <>
+diff --git a/src/components/CardStage.jsx b/src/components/CardStage.jsx
+index 24ef313..ad8821f 100644
+--- a/src/components/CardStage.jsx
++++ b/src/components/CardStage.jsx
+@@ -5,11 +5,15 @@ import CampfireFlame from './CampfireFlame';
+ import LevelMark from './LevelMark';
+ import { CHALLENGE_PAPER, CLOSING_PAPER, LEVEL_PAPER } from '../utils/levelPaper';
+ 
+-/** Largest / smallest question size; the card picks the biggest one that fits. */
++/**
++ * Reading sizes. The Chinese stays small enough to take in at a glance (about 9 characters a line)
++ * and the English follows it at 63%; both shrink together only when a long card needs the room.
++ */
+ const FIT = {
+-  portrait: { max: 42, min: 18 },
+-  landscape: { max: 32, min: 16 },
++  portrait: { max: 32, min: 18, enMin: 13 },
++  landscape: { max: 27, min: 15, enMin: 12 },
+ };
++const EN_RATIO = 0.63;
+ 
+ /**
+  * Paper-Cut Stacked Question Card (PLAN.md §4.3, §5 & prototype.html)
+@@ -36,6 +40,7 @@ export default function CardStage({
+ }) {
+   const scrollRef = useRef(null);
+   const questionRef = useRef(null);
++  const enRef = useRef(null);
+   const [canScrollMore, setCanScrollMore] = useState(false);
+ 
+   const checkScrollOverflow = useCallback(() => {
+@@ -70,13 +75,16 @@ export default function CardStage({
+     const q = questionRef.current;
+     if (!el || !q) return undefined;
+     const fit = () => {
+-      const { max, min } = FIT[isLandscape ? 'landscape' : 'portrait'];
+-      const top = lang === 'en' ? max - 8 : max;
+-      let size = top;
+-      q.style.fontSize = `${size}px`;
++      const { max, min, enMin } = FIT[isLandscape ? 'landscape' : 'portrait'];
++      let size = lang === 'en' ? max - 4 : max;
++      const apply = () => {
++        q.style.fontSize = `${size}px`;
++        if (enRef.current) enRef.current.style.fontSize = `${Math.max(enMin, Math.round(size * EN_RATIO * 2) / 2)}px`;
++      };
++      apply();
+       while (size > min && (el.scrollHeight > el.clientHeight || q.scrollWidth > q.clientWidth)) {
+         size -= 1;
+-        q.style.fontSize = `${size}px`;
++        apply();
+       }
+       checkScrollOverflow();
+     };
+@@ -152,15 +160,6 @@ export default function CardStage({
+   const showDigEn = lang === 'both' && Boolean(digDeeperPrompt?.en) && !isLandscape;
+ 
+   const primaryText = isEnglishOnly ? activeCard.en || activeCard.zh : activeCard.zh;
+-  const enSubSize = isLandscape
+-    ? hasDig || (activeCard.en?.length || 0) > 110
+-      ? 12.5
+-      : 13.5
+-    : hasDig
+-      ? 13
+-      : (activeCard.en?.length || 0) > 110
+-        ? 13.5
+-        : 15.5;
+ 
+   // Fine text header caption (no row of pills, no #id, no pack name, no "2人專屬" per PLAN.md §4.3)
+   const challengeTag = isChallenge
+@@ -225,9 +224,9 @@ export default function CardStage({
+ 
+                   {showEnglishSub && (
+                     <p
++                      ref={enRef}
+                       className="paper-card-en"
+                       lang="en"
+-                      style={{ fontSize: `${enSubSize}px` }}
+                     >
+                       {activeCard.en}
+                     </p>
+diff --git a/src/components/DiceThrow.jsx b/src/components/DiceThrow.jsx
+index e729672..d0a34d5 100644
+--- a/src/components/DiceThrow.jsx
++++ b/src/components/DiceThrow.jsx
+@@ -1,7 +1,7 @@
+ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+ import { uiText } from '../data/packs';
+ import { soundEngine } from '../engine/soundEngine';
+-import { throwPower } from '../utils/dice';
++import { DIE_FLAT } from '../utils/dice';
+ import { FACE_NORMALS, apply, multiply, planThrow, restingPose, rotation } from '../utils/dicePhysics';
+ 
+ const pips = (list, fill = '#2A1B18', r = 8) =>
+@@ -46,7 +46,7 @@ const FACES = [
+ const SEATS = ['', 'rotateX(90deg)', 'rotateY(90deg)', 'rotateY(-90deg)', 'rotateX(-90deg)', 'rotateY(180deg)'];
+ // We look down at the table from 57 degrees, so the top face is the one you read
+ const LOOK = 57;
+-const FLAT = Math.sin((LOOK * Math.PI) / 180); // ground depth on screen
++const FLAT = DIE_FLAT; // ground depth on screen
+ const TALL = Math.cos((LOOK * Math.PI) / 180); // height on screen
+ const LIGHT = [-0.33, 0.24, 0.91];
+ const CORNERS = [-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].map((z) => [x, y, z])));
+@@ -125,29 +125,33 @@ export default function DiceThrow({ lang, metrics, isLandscape, isCssRotated, ro
+     grabRef.current.style.top = `${o.y - half * TALL}px`;
+   }, [rollId, isLandscape, metrics, s, half, rest, draw]);
+ 
++  // The table is the whole screen; in landscape it is the board side, up to the question card
++  const table = useCallback(() => {
++    const box = camRef.current.offsetParent;
++    return { w: isLandscape ? Math.min(box.clientWidth, metrics.x(408)) : box.clientWidth, h: box.clientHeight };
++  }, [isLandscape, metrics]);
++
+   // App asks here for a throw from wherever the die is right now; the physics picks the face
+   useEffect(() => {
+     const ref = planRef;
+     ref.current = (vx, vy) => {
+       const o = live.current;
+       cancelAnimationFrame(o.raf);
+-      const to = isLandscape ? [272 + clamp(vx * 12, -10, 10), 282] : [clamp(195 + vx * 60, 165, 228), 544];
++      const { w, h } = table();
+       return planThrow({
+         half: half / s,
+         rest,
+         from: { x: o.x / s, y: o.y / s / FLAT, z: o.z / s, m: o.m },
+-        to: { x: metrics.x(to[0]) / s, y: metrics.y(to[1]) / s / FLAT },
+-        area: isLandscape
+-          ? { x0: metrics.x(120) / s, x1: metrics.x(300) / s, y0: metrics.y(215) / s / FLAT, y1: metrics.y(305) / s / FLAT }
+-          : { x0: metrics.x(105) / s, x1: metrics.x(285) / s, y0: metrics.y(390) / s / FLAT, y1: metrics.y(690) / s / FLAT },
+-        power: throwPower(vx, vy),
++        // The die bounces off the edges of the screen; at the top it stays fully in view
++        walls: { x0: 0, x1: w / s, y0: (size * TALL) / FLAT / s, y1: h / s / FLAT },
++        hand: { vx: vx * 1000, vy: (vy * 1000) / FLAT },
+         spin: o.w,
+       });
+     };
+     return () => {
+       ref.current = null;
+     };
+-  }, [planRef, isLandscape, metrics, s, half, rest]);
++  }, [planRef, table, s, size, half, rest]);
+ 
+   // Play the planned throw in real time
+   useEffect(() => {
+@@ -235,8 +239,9 @@ export default function DiceThrow({ lang, metrics, isLandscape, isCssRotated, ro
+     const p = o.trail[o.trail.length - 1];
+     o.trail = [...o.trail.slice(-5), q];
+     if (Math.hypot(q[0] - p[0], q[1] - p[1]) > 16) soundEngine.haptic(6);
+-    o.tx = clamp(o.tx + q[0] - p[0], metrics.x(34), metrics.x(isLandscape ? 400 : 356));
+-    o.ty = clamp(o.ty + q[1] - p[1], metrics.y(isLandscape ? 80 : 220), metrics.y(isLandscape ? 360 : 822));
++    const { w, h } = table();
++    o.tx = clamp(o.tx + q[0] - p[0], size * 0.6, w - size * 0.6);
++    o.ty = clamp(o.ty + q[1] - p[1], size * 1.6, h - size * 0.4);
+   };
+ 
+   const handleUp = (e) => {
+@@ -257,7 +262,7 @@ export default function DiceThrow({ lang, metrics, isLandscape, isCssRotated, ro
+       o.thrown = false;
+       return;
+     }
+-    onThrow({ vx: 0, vy: -0.6 });
++    onThrow({ vx: 0, vy: 0 });
+   };
+ 
+   return (
+diff --git a/src/index.css b/src/index.css
+index 17119a8..1203fc7 100644
+--- a/src/index.css
++++ b/src/index.css
+@@ -2463,8 +2463,9 @@ button:disabled {
+ .paper-board-layer.is-card-open .board-icon-tile { outline-color: transparent !important; transition: outline-color 0.01s 0.45s; }
+ 
+ /* The question fills the card (size is picked in CardStage) */
+-.paper-card-question { text-wrap: wrap; line-height: 1.34; overflow-wrap: break-word; }
+-.paper-card-stack .paper-card-body { gap: 14px; }
++.paper-card-question { text-wrap: pretty; line-height: 1.4; overflow-wrap: break-word; }
++.paper-card-stack .paper-card-body { gap: 16px; }
++.paper-card-stack .paper-card-en { font-weight: 600; line-height: 1.36; }
+ /* Closing: the panel goes back into the moon */
+ @keyframes moonPanelOut { to { transform: scale(0.05); } }
+ .moon-ask-panel.is-closing { animation: moonPanelOut 0.18s ease-in forwards; pointer-events: none; }
+@@ -2556,8 +2557,8 @@ button:disabled {
+ .dice-cube svg { position: absolute; inset: 0; width: 100%; height: 100%; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+ .dice-grab { position: absolute; z-index: 61; transform: translate(-50%, -50%) !important; border-radius: 24px; pointer-events: auto; touch-action: none; cursor: grab; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+ .dice-grab[hidden] { display: none; }
+-@keyframes rollLabel { from { transform: translate(-50%, -100%) scale(0.3); } 70% { transform: translate(-50%, -100%) scale(1.08); } }
+-.board-roll-label { position: absolute; z-index: 66; transform: translate(-50%, -100%); transform-origin: 50% 100%; padding: 9px 20px; border-radius: 12px; background: var(--cream); color: var(--ink); font-size: 24px; font-weight: 900; line-height: 1.3; text-align: center; white-space: nowrap; box-shadow: 0 5px 0 var(--paper-edge); animation: rollLabel 0.3s; pointer-events: none; }
++@keyframes rollLabel { from { transform: translate(-50%, var(--up, -100%)) scale(0.3); } 70% { transform: translate(-50%, var(--up, -100%)) scale(1.08); } }
++.board-roll-label { position: absolute; z-index: 66; transform: translate(-50%, var(--up, -100%)); transform-origin: 50% 100%; padding: 9px 20px; border-radius: 12px; background: var(--cream); color: var(--ink); font-size: 24px; font-weight: 900; line-height: 1.3; text-align: center; white-space: nowrap; box-shadow: 0 5px 0 var(--paper-edge); animation: rollLabel 0.3s; pointer-events: none; }
+ .board-roll-label small { display: block; font-size: 15px; font-weight: 700; }
+ .app-frame.is-landscape .board-roll-label { padding: 6px 14px; font-size: 19px; }
+ .app-frame.is-landscape .board-roll-label small { font-size: 13px; }
+diff --git a/src/utils/dice.js b/src/utils/dice.js
+index e5750ae..cba3367 100644
+--- a/src/utils/dice.js
++++ b/src/utils/dice.js
+@@ -11,7 +11,5 @@ export function rollFaceIndex() {
+   return buf[0] % n;
+ }
+ 
+-/** 0 (a tap) to 1 (a hard fling). Velocity is in base px per ms. */
+-export function throwPower(vx, vy) {
+-  return Math.min(1, Math.hypot(vx, vy) / 1.8);
+-}
++/** We look down at the table from 57 degrees: how much its depth is squeezed on screen. */
++export const DIE_FLAT = Math.sin((57 * Math.PI) / 180);
+diff --git a/src/utils/dicePhysics.js b/src/utils/dicePhysics.js
+index 6f95867..bbadab2 100644
+--- a/src/utils/dicePhysics.js
++++ b/src/utils/dicePhysics.js
+@@ -11,6 +11,7 @@ const GRAVITY = 3300;
+ const DT = 1 / 240;
+ const BOUNCE = 0.5;
+ const FRICTION = 0.34;
++const WALL_BOUNCE = 0.6;
+ const CORNERS = [-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].map((z) => [x, y, z])));
+ // Outward direction of each face on the cube; order matches DIE_FACES
+ export const FACE_NORMALS = [[0, 0, 1], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 0, -1]];
+@@ -66,10 +67,19 @@ export function restingPose() {
+   return multiply(rotation([0, 0, REST_TURN]), [...cross(front, up), ...front, ...up]);
+ }
+ 
+-function simulate({ half, z, m, v, w }) {
++function simulate({ half, start, walls, m, v, w }) {
+   const corners = CORNERS.map((c) => c.map((q) => q * half));
+   const inertia = (2 / 3) * half * half; // per unit mass
+-  let pos = [0, 0, z];
++  // The table, then the four edges of the screen: [normal, offset]
++  const planes = [
++    [[0, 0, 1], 0],
++    [[1, 0, 0], walls.x0],
++    [[-1, 0, 0], -walls.x1],
++    [[0, 1, 0], walls.y0],
++    [[0, -1, 0], -walls.y1],
++  ];
++  const reach = half * 1.75;
++  let pos = [...start];
+   let vel = [...v];
+   let spin = [...w];
+   let rot = [...m];
+@@ -78,44 +88,49 @@ function simulate({ half, z, m, v, w }) {
+   const frames = [{ p: [...pos], m: rot }];
+   const knocks = []; // [frame, strength 0-1] for sound and vibration
+ 
+-  for (let step = 1; step < 720; step++) {
++  for (let step = 1; step < 960; step++) {
+     vel[2] -= GRAVITY * DT;
+     pos = pos.map((q, i) => q + vel[i] * DT);
+     rot = orthonormal(multiply(rotation(spin.map((q) => q * DT)), rot));
+ 
+-    const rising = landed < 0 && vel[2] > 0; // still leaving the hand: nothing to hit yet
++    const rising = landed < 0 && vel[2] > 0; // still leaving the hand: no table under it yet
+     const arms = corners.map((c) => apply(rot, c));
+-    let depth = 0;
+     let touching = 0;
+     let knock = 0;
+-    for (let pass = 0; pass < 3 && !rising; pass++) {
+-      for (const r of arms) {
+-        const below = pos[2] + r[2];
+-        if (below > 0.05) continue;
+-        if (pass === 0) {
+-          touching++;
+-          depth = Math.max(depth, -below);
++    planes.forEach(([n, offset], which) => {
++      if ((which === 0 && rising) || dot(pos, n) - offset > reach) return;
++      let depth = 0;
++      for (let pass = 0; pass < 3; pass++) {
++        for (const r of arms) {
++          const gap = dot(pos, n) + dot(r, n) - offset;
++          if (gap > 0.05) continue;
++          if (pass === 0) {
++            if (which === 0) touching++;
++            depth = Math.max(depth, -gap);
++          }
++          const u = cross(spin, r).map((q, i) => q + vel[i]);
++          const into = dot(u, n);
++          if (into >= 0) continue;
++          const rn = cross(r, n);
++          const bounce = into < -90 ? (which === 0 ? BOUNCE : WALL_BOUNCE) : 0;
++          const jn = (-(1 + bounce) * into) / (1 + dot(rn, rn) / inertia);
++          knock = Math.max(knock, jn);
++          const slide = u.map((q, i) => q - into * n[i]);
++          const slip = Math.hypot(...slide);
++          let j = n.map((q) => q * jn);
++          if (slip > 1e-3) {
++            const t = slide.map((q) => q / slip);
++            const rt = cross(r, t);
++            const jt = Math.min(FRICTION * jn, slip / (1 + dot(rt, rt) / inertia));
++            j = j.map((q, i) => q - t[i] * jt);
++          }
++          vel = vel.map((q, i) => q + j[i]);
++          const dw = cross(r, j);
++          spin = spin.map((q, i) => q + dw[i] / inertia);
+         }
+-        const u = cross(spin, r).map((q, i) => q + vel[i]);
+-        if (u[2] >= 0) continue;
+-        const rn = [r[1], -r[0], 0]; // r x up
+-        const jn = (-(1 + (u[2] < -90 ? BOUNCE : 0)) * u[2]) / (1 + dot(rn, rn) / inertia);
+-        knock = Math.max(knock, jn);
+-        const slip = Math.hypot(u[0], u[1]);
+-        let j = [0, 0, jn];
+-        if (slip > 1e-3) {
+-          const t = [u[0] / slip, u[1] / slip, 0];
+-          const rt = cross(r, t);
+-          const jt = Math.min(FRICTION * jn, slip / (1 + dot(rt, rt) / inertia));
+-          j = [-t[0] * jt, -t[1] * jt, jn];
+-        }
+-        vel = vel.map((q, i) => q + j[i]);
+-        const dw = cross(r, j);
+-        spin = spin.map((q, i) => q + dw[i] / inertia);
+       }
+-    }
+-    pos[2] += depth;
+-    if (knock > 70 && step - (knocks.at(-1)?.[0] ?? -99) > 14) knocks.push([step, Math.min(1, knock / 420)]);
++      pos = pos.map((q, i) => q + n[i] * depth);
++    });
+     if (touching && landed < 0) landed = step;
+     if (touching) spin = spin.map((q) => q * 0.995);
+     frames.push({ p: [...pos], m: rot });
+@@ -125,92 +140,67 @@ function simulate({ half, z, m, v, w }) {
+   return null;
+ }
+ 
+-/** How far the die turned in total, in full turns. */
+-function countTurns(frames) {
+-  let sum = 0;
+-  for (let i = 4; i < frames.length; i += 4) {
+-    const a = frames[i - 4].m;
+-    const b = frames[i].m;
+-    const trace = a.reduce((t, v, k) => t + v * b[k], 0);
+-    sum += Math.acos(Math.max(-1, Math.min(1, (trace - 1) / 2)));
+-  }
+-  return sum / (2 * Math.PI);
+-}
+-
+-/** A flat table looks the same everywhere: aim by bending only the first flight, then lie flat. */
+-function aim({ frames, landed }, half, from, to) {
+-  const end = frames[frames.length - 1];
+-  const face = topFace(end.m);
+-  const miss = [to.x - from.x - end.p[0], to.y - from.y - end.p[1]];
+-  const fix = cross(apply(end.m, FACE_NORMALS[face]), [0, 0, 1]); // the last fraction of a degree
+-  const sink = half - end.p[2];
+-  const tail = Math.min(24, frames.length - landed);
+-  frames.forEach((f, i) => {
+-    const k = Math.min(1, i / landed);
+-    f.p[0] += from.x + miss[0] * k;
+-    f.p[1] += from.y + miss[1] * k;
+-    const e = Math.max(0, (i - (frames.length - 1 - tail)) / tail);
+-    if (e > 0) {
+-      f.m = multiply(rotation(fix.map((q) => q * e)), f.m);
+-      f.p[2] += sink * e;
+-    }
+-  });
+-}
+-
+ /**
++ * Throw the die and let it bounce around until it lies still. Nothing pulls it anywhere: where it
++ * stops and what it shows both come out of the throw.
++ *
+  * @param rest the restingPose() it waited in this turn
+  * @param from {x, y, z, m} where the die leaves the hand (ground x/y, height, orientation)
+- * @param to {x, y} where it should come to rest
+- * @param area {x0, x1, y0, y1} the clearing it should stay in once it has touched down
++ * @param walls {x0, x1, y0, y1} the edges of the screen on the table
++ * @param hand {vx, vy} speed of the hand in px/s; near zero means a tap
+  * @returns {{face:number, frames: {p:number[], m:number[]}[], knocks:number[][], ms:number}} one frame per 1/240 s
+  */
+-export function planThrow({ half, rest, from, to, area, power, spin }) {
++export function planThrow({ half, rest, from, walls, hand, spin }) {
+   // Simulate a blank cube and glue the faces on afterwards: which of the 24 positions the die
+   // waited in then cannot influence the motion at all, so all six faces are exactly as likely.
+   const glued = multiply(rotation([0, 0, -REST_TURN]), rest);
+   const [a, b, c, d, e, f, g, h, i9] = glued;
+   const blank = multiply(from.m, [a, d, g, b, e, h, c, f, i9]);
+-  const dx = to.x - from.x;
+-  const dy = to.y - from.y;
+-  const dist = Math.hypot(dx, dy);
+-  const dir = dist > 20 ? [dx / dist, dy / dist] : [0.6, 0.8];
+-  let best = null;
+-  let go = Math.max(140, dist * 1.35);
++  const jig = () => Math.random() * 2 - 1;
++  const speed = Math.hypot(hand.vx, hand.vy);
++  let run = null;
+ 
+-  // Take the first lively throw that stays in the clearing. This looks only at the path, never at
+-  // the face, and the start position is random, so the odds stay even.
+-  for (let i = 0; i < 16 && !(best?.faults === 0); i++) {
+-    const jig = () => Math.random() * 2 - 1;
+-    // Even a tap sends it up tumbling fast; a hard fling adds height and spin
+-    const tumble = 24 + 5 * power + 3 * jig();
+-    // Tumbling mostly sideways, now and then a little backwards: it lands and stays, not rolls on
+-    const lean = (1.2 + 0.9 * Math.random()) * (Math.random() < 0.5 ? -1 : 1);
++  // Almost always the first try; again only if it ended up leaning on an edge
++  for (let i = 0; i < 8 && !run; i++) {
++    let dir;
++    let go;
++    if (speed < 160) {
++      // A tap (or letting go without moving): toss it up the board at a random angle
++      const angle = -Math.PI / 2 - 0.22 + 0.5 * jig();
++      dir = [Math.cos(angle), Math.sin(angle)];
++      go = 640 + 260 * jig();
++    } else {
++      dir = [hand.vx / speed, hand.vy / speed];
++      go = Math.max(480, Math.min(2300, speed * 0.95)) * (1 + 0.04 * jig());
++    }
++    const tumble = Math.min(30, 13 + go / 95) + 3 * jig();
++    const lean = 0.7 * jig();
+     const ax = -dir[1] * Math.cos(lean) - dir[0] * Math.sin(lean);
+     const ay = dir[0] * Math.cos(lean) - dir[1] * Math.sin(lean);
+-    const run = simulate({
++    const tried = simulate({
+       half,
+-      z: Math.max(from.z, half),
++      start: [from.x, from.y, Math.max(from.z, half)],
++      walls,
+       m: blank,
+-      v: [dir[0] * go, dir[1] * go, 820 + 130 * power + 40 * jig()],
+-      w: [ax * tumble + spin[0] * 0.35 + 3 * jig(), ay * tumble + spin[1] * 0.35 + 3 * jig(), 6 * jig()],
++      v: [dir[0] * go, dir[1] * go, 800 + 50 * jig()],
++      w: [ax * tumble + spin[0] * 0.35, ay * tumble + spin[1] * 0.35, 5 * jig()],
+     });
+-    if (!run) continue;
+-    const stop = run.frames[run.frames.length - 1].p;
+-    const bend = Math.hypot(dx - stop[0], dy - stop[1]); // how far off target it was thrown
+-    const reached = stop[0] * dir[0] + stop[1] * dir[1];
+-    aim(run, half, from, to);
+-    const out = run.frames.reduce((worst, { p }, k) => {
+-      if (k < run.landed) return worst;
+-      return Math.max(worst, area.x0 - p[0], p[0] - area.x1, area.y0 - p[1], p[1] - area.y1);
+-    }, 0);
+-    const turns = countTurns(run.frames);
+-    const faults = Math.max(0, bend - 55) * 2 + Math.max(0, out - 14) + Math.max(0, 2.8 - turns) * 100 + Math.max(0, run.frames.length - 460);
+-    if (!best || faults < best.faults) best = { ...run, turns, faults, bend };
+-    if (dist > 20) go = Math.max(dist * 0.8, Math.min(dist * 2.2, go * (1 + 0.5 * (dist - reached) / dist))); // learn the range
++    if (!tried) continue;
++    const last = tried.frames[tried.frames.length - 1].m;
++    if (apply(last, FACE_NORMALS[topFace(last)])[2] > 0.985) run = tried;
++  }
++  if (!run) return null;
++
++  // Lie perfectly flat: the last fraction of a degree, over the final tenth of a second
++  const { frames, knocks } = run;
++  const end = frames[frames.length - 1];
++  const fix = cross(apply(end.m, FACE_NORMALS[topFace(end.m)]), [0, 0, 1]);
++  const sink = half - end.p[2];
++  for (let i = 1; i <= 24; i++) {
++    const fr = frames[frames.length - 25 + i];
++    fr.m = multiply(rotation(fix.map((q) => (q * i) / 24)), fr.m);
++    fr.p[2] += (sink * i) / 24;
+   }
+-  if (!best) return null;
+-  const { frames, knocks, turns, landed, bend } = best;
+   for (const fr of frames) fr.m = multiply(fr.m, glued);
+-  const face = topFace(frames[frames.length - 1].m);
+-  return { face, frames, knocks, turns, landed, bend, ms: Math.round((frames.length - 1) * DT * 1000) };
++  return { face: topFace(end.m), frames, knocks, ms: Math.round((frames.length - 1) * DT * 1000) };
+ }
