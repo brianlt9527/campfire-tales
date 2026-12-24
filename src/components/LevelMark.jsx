@@ -1,6 +1,6 @@
 import React from 'react';
 import { getLevelMeta, uiText } from '../data/packs';
-import { CHALLENGE_PAPER, LEVEL_PAPER } from '../utils/levelPaper';
+import { CHALLENGE_PAPER, CLOSING_PAPER, LEVEL_PAPER } from '../utils/levelPaper';
 
 const STAR = 'M10 1.6l2.5 5.3 5.8.8-4.2 4.1 1 5.8L10 14.8l-5.1 2.8 1-5.8L1.700 7.700l5.800-.8z';
 
@@ -50,13 +50,19 @@ function Scene({ level }) {
   );
 }
 
-export function LevelBadge({ level, challenge = false, size = 48 }) {
-  const c = challenge ? CHALLENGE_PAPER : LEVEL_PAPER[level];
+export function LevelBadge({ level, challenge = false, closing = false, size = 48 }) {
+  const c = closing ? CLOSING_PAPER : challenge ? CHALLENGE_PAPER : LEVEL_PAPER[level];
   return (
     <svg aria-hidden="true" viewBox="0 0 64 70" width={size} height={(size * 70) / 64} style={{ display: 'block', flexShrink: 0 }}>
       <circle cx="32" cy="37" r="31" fill={c.edge} />
       <circle cx="32" cy="32" r="31" fill={c.bg} />
-      {challenge ? (
+      {closing ? (
+        <>
+          <path d="M40 13a20 20 0 1 0 11 28 17 17 0 0 1-11-28z" fill="#FFE4AE" />
+          <circle cx="49" cy="20" r="2.500" fill="#FFF1D6" />
+          <circle cx="53" cy="31" r="1.800" fill="#FFF1D6" />
+        </>
+      ) : challenge ? (
         <>
           <path d="M22 13v39" stroke="#C98F45" strokeWidth="5" strokeLinecap="round" />
           <path d="M25 14h26l-8 9.500 8 9.500H25z" fill="#F0633F" />
@@ -81,14 +87,14 @@ export function LevelStars({ level, size = 17 }) {
   );
 }
 
-export default function LevelMark({ lang, level, challengeTag, note, compact }) {
+export default function LevelMark({ lang, level, closing = false, challengeTag, note, compact }) {
   const meta = level ? getLevelMeta(level) : null;
   return (
     <div className={`level-mark ${compact ? 'is-compact' : ''}`}>
-      <LevelBadge level={level} challenge={Boolean(challengeTag)} size={compact ? 34 : 50} />
+      <LevelBadge level={level} challenge={Boolean(challengeTag)} closing={closing} size={compact ? 34 : 50} />
       <div className="level-mark-text">
-        <b>{challengeTag || uiText(lang, meta.shortZh, meta.shortEn)}</b>
-        {!challengeTag && (
+        <b>{closing ? uiText(lang, '最後一題', 'Last question') : challengeTag || uiText(lang, meta.shortZh, meta.shortEn)}</b>
+        {!challengeTag && !closing && (
           <span role="img" aria-label={uiText(lang, `深度 ${level}，最深 4`, `Depth ${level} of 4`)}>
             <LevelStars level={level} size={compact ? 14 : 18} />
           </span>

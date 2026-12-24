@@ -54,6 +54,9 @@ export default function BoardRing({
   onRoll,
   onViewCard,
   cardOpen = false,
+  finale = null,
+  canClose = false,
+  onClose,
 }) {
   const s = metrics.scale;
   const activePlayer = players[currentPlayerIndex] || players[0];
@@ -63,8 +66,12 @@ export default function BoardRing({
   const lobbySeats = getLobbySeats(players.length, metrics, isLandscape);
   const getPoint = isLandscape ? getLandscapeBoardPoint : getPortraitBoardPoint;
 
-  const glowScale = 0.8 + activeLevel * 0.09 + puff;
-  const fireScale = 0.62 + activeLevel * 0.1 + puff;
+  // Finale: every last answer takes one notch off the fire until it is out
+  const done = finale?.done || [];
+  const closed = Boolean(finale?.closed);
+  const left = finale ? (players.length - done.length) / players.length : 1;
+  const glowScale = closed ? 0 : (0.8 + activeLevel * 0.09) * (0.4 + 0.6 * left) + puff;
+  const fireScale = closed ? 0 : (0.62 + activeLevel * 0.1) * (0.3 + 0.7 * left) + puff;
 
   // Oval ground center & radii in base coordinate space
   const ovalCx = isLandscape ? 208 : 195;
@@ -75,7 +82,7 @@ export default function BoardRing({
     ? { left: 132, top: 48, w: 152, h: 114 }
     : { left: 105, top: 84, w: 180, h: 136 };
 
-  const campRingStroke = activePlayer?.position === 0 ? '#FFFFFF' : '#C98F45';
+  const campRingStroke = activePlayer?.position === 0 && !finale ? '#FFFFFF' : '#C98F45';
 
   // Tile circle diameter & glyph size
   const tileBaseW = isLandscape ? 46 : 54;
@@ -97,7 +104,13 @@ export default function BoardRing({
     let k = 1;
     let z = 20;
 
-    if (pos === 0) {
+    const inTent = done.includes(player.id);
+    if (inTent) {
+      k = isLandscape ? 0.36 : 0.44;
+      cx = isLandscape ? 208 : 195;
+      cy = isLandscape ? 131 : 184;
+      z = 9;
+    } else if (pos === 0) {
       // Camp clearing formation: 1-4 in 1 row, 5-9 in 2 rows in front of tent (4 back + 5 front for 9P)
       const c = peers.length;
       const q = peers.indexOf(idx);
@@ -145,7 +158,7 @@ export default function BoardRing({
     const ds = (seat.w / Math.max(1, w)).toFixed(2);
 
     const isHopping = hoppingPlayerId === player.id;
-    const isTurn = idx === currentPlayerIndex;
+    const isTurn = idx === currentPlayerIndex && !inTent;
     const imgAnim = isHopping
       ? `${pos % 2 ? 'hopA' : 'hopB'} 0.28s ease-out`
       : isTurn && !entering
@@ -154,6 +167,7 @@ export default function BoardRing({
 
     return {
       player,
+      inTent,
       mascot: getMascotById(player.mascotId),
       left,
       top,
@@ -196,15 +210,17 @@ export default function BoardRing({
     ? { left: metrics.x(182), top: metrics.y(286), size: metrics.sz(52) }
     : { left: metrics.x(165), top: metrics.y(504), size: metrics.sz(60) };
 
-  const stokeDisabled = busy || activeLevel >= 4;
+  const stokeDisabled = busy || Boolean(finale) || (activeLevel >= 4 && !canClose);
   const stokeLabel =
     activeLevel < 4
       ? uiText(lang, '加柴', 'Stoke')
-      : uiText(lang, '最旺喇', 'Max Fire');
+      : canClose
+        ? uiText(lang, '想收場？', 'Call it a night?')
+        : uiText(lang, '最旺喇', 'Max Fire');
 
   return (
     <section
-      className={`paper-board-layer ${cardOpen ? 'is-card-open' : ''}`}
+      className={`paper-board-layer ${cardOpen ? 'is-card-open' : ''} ${closed ? 'is-closed' : ''}`}
       aria-label={uiText(lang, '營火棋盤', 'Campfire board')}
     >
       {/* Flat Paper-Cut Oval Ground + Dashed Track */}
@@ -280,7 +296,7 @@ export default function BoardRing({
           type="button"
           className="board-fire-btn"
           disabled={stokeDisabled}
-          onClick={onManualStoke}
+          onClick={canClose ? onClose : onManualStoke}
           aria-label={
             activeLevel < 4
               ? uiText(lang, '加柴，升一級', 'Stoke fire to level up')
@@ -298,8 +314,8 @@ export default function BoardRing({
             height={fireGeo.boardFire.h}
             fireTransition="transform 0.9s cubic-bezier(.2,1.9,.4,1)"
           />
-          <span
-            className={`board-stoke-pill ${activeLevel >= 4 ? 'is-max' : ''}`}
+          {!finale && <span
+            className={`board-stoke-pill ${canClose ? 'is-close' : activeLevel >= 4 ? 'is-max' : ''}`}
             style={{
               fontSize: `${Math.max(12, Math.round((isLandscape ? 12.5 : 15) * s))}px`,
               padding: `${Math.max(3, Math.round(4 * s))}px ${Math.max(9, Math.round(12 * s))}px`,
@@ -307,7 +323,7 @@ export default function BoardRing({
             }}
           >
             {stokeLabel}
-          </span>
+          </span>}
         </button>
       ) : (
         <div
@@ -360,7 +376,7 @@ export default function BoardRing({
           />
           <path d="M90 12L30 98h120z" fill="#E4502F" />
           <path d="M90 12L58 98h64z" fill="#FF9A2E" />
-          <path d="M90 34L72 98h36z" fill="#6B3524" />
+          <path d="M90 34L72 98h36z" fill={done.length ? '#FFE08A' : '#6B3524'} className={closed ? 'tent-lamp' : ''} />
           <path
             d="M83 3l7 11 7-11"
             stroke="#6B3524"
@@ -394,7 +410,8 @@ export default function BoardRing({
               background: meta.bg,
               color: meta.fg,
               boxShadow: `0 ${Math.max(3, Math.round(5 * s))}px 0 ${meta.edge}`,
-              outline: isCurrentTile ? '4px solid #FFFFFF' : '0px solid transparent',
+              '--i': tileIndex,
+              outline: isCurrentTile && !finale ? '4px solid #FFFFFF' : '0px solid transparent',
               animation: entering
                 ? `pop 0.42s ${(0.18 + tileIndex * 0.045).toFixed(2)}s cubic-bezier(.3,.8,.4,1) both`
                 : 'none',
@@ -410,7 +427,7 @@ export default function BoardRing({
       {pawnItems.map((item) => (
         <div
           key={item.player.id}
-          className="board-pawn-wrap"
+          className={`board-pawn-wrap ${item.inTent ? 'is-in-tent' : ''}`}
           style={{
             left: item.left,
             top: item.top,
@@ -470,7 +487,34 @@ export default function BoardRing({
       )}
 
       {/* Portrait Bottom Turn & Roll Bar (Landscape uses right-hand column dock!) */}
-      {!isLandscape && !cardOpen && (
+      {closed && (
+        <div
+          aria-hidden="true"
+          className="tent-zzz"
+          style={{ left: metrics.x(isLandscape ? 262 : 246), top: metrics.y(isLandscape ? 62 : 100), fontSize: metrics.sz(isLandscape ? 20 : 26) }}
+        >
+          <span>z</span>
+          <span>z</span>
+          <span>z</span>
+        </div>
+      )}
+      {closed && (
+        <svg
+          aria-hidden="true"
+          className="board-embers"
+          viewBox="0 0 120 150"
+          style={{
+            left: fireGeo.boardFire.left,
+            top: fireGeo.boardFire.top,
+            width: fireGeo.boardFire.w,
+            height: fireGeo.boardFire.h,
+          }}
+        >
+          <path className="ember-smoke" d="M60 116c-14-14 12-22 0-38s10-22 2-38" fill="none" stroke="#FFF1D6" strokeWidth="7" strokeLinecap="round" />
+          <path className="ember-glow" d="M40 128l12-4M60 126l14 3M50 136l18-3" stroke="#FF7A2E" strokeWidth="6" strokeLinecap="round" />
+        </svg>
+      )}
+      {!isLandscape && !cardOpen && !closed && (
         <div
           className="board-portrait-dock"
           style={{
@@ -525,7 +569,7 @@ export default function BoardRing({
               onClick={onRoll}
               disabled={busy}
             >
-              {uiText(lang, '擲骰', 'Roll')}
+              {finale ? uiText(lang, '最後一題', 'Last one') : uiText(lang, '擲骰', 'Roll')}
             </button>
           )}
         </div>

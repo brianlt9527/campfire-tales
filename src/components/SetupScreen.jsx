@@ -37,6 +37,8 @@ export default function SetupScreen({
   onAddPlayer,
   onOpenPacksSheet,
   onStrikeStart,
+  savedGame = null,
+  onResume,
 }) {
   const [dragMx, setDragMx] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
@@ -234,6 +236,28 @@ export default function SetupScreen({
         leaving ? 'is-leaving' : ''
       }`}
     >
+      {savedGame && !isBusy && (
+        <button
+          id="resume-game-btn"
+          type="button"
+          className="resume-ticket"
+          style={
+            isLandscape
+              ? { left: metrics.x(28), top: metrics.y(240), width: strikerWidth, height: 40 }
+              : undefined
+          }
+          onClick={onResume}
+        >
+          <span className="resume-faces" aria-hidden="true">
+            {savedGame.players.slice(0, 3).map((p) => (
+              <img key={p.id} src={getMascotById(p.mascotId).image} alt="" />
+            ))}
+          </span>
+          <b>{uiText(lang, '繼續頭先嗰局', 'Resume last game')}</b>
+          <span>{uiText(lang, `傾咗 ${savedGame.answered} 題`, `${savedGame.answered} done`)}</span>
+        </button>
+      )}
+
       {/* Title & Subtitle */}
       <div
         className={`lobby-header ${leaving ? 'is-leaving-up' : ''}`}
@@ -245,7 +269,7 @@ export default function SetupScreen({
               }
             : {
                 left: metrics.x(24),
-                top: metrics.y(54),
+                top: savedGame ? Math.max(64, metrics.y(54)) : metrics.y(54),
               }
         }
       >

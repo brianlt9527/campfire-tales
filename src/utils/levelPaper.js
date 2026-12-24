@@ -13,3 +13,4 @@ export const CHALLENGE_PAPER = {
   sheetA: '#2A1B18',
   sheetB: '#F0633F',
 };
+export const CLOSING_PAPER = { bg: '#1B4A5C', edge: '#0A2029', star: '#1B4A5C', sheetA: '#1B4A5C', sheetB: '#FFB638' };

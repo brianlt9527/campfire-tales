@@ -3,7 +3,7 @@ import { uiText } from '../data/packs';
 import { getMascotById } from '../data/mascots';
 import CampfireFlame from './CampfireFlame';
 import LevelMark from './LevelMark';
-import { CHALLENGE_PAPER, LEVEL_PAPER } from '../utils/levelPaper';
+import { CHALLENGE_PAPER, CLOSING_PAPER, LEVEL_PAPER } from '../utils/levelPaper';
 
 /** Largest / smallest question size; the card picks the biggest one that fits. */
 const FIT = {
@@ -92,7 +92,8 @@ export default function CardStage({
       live = false;
       if (ro) ro.disconnect();
     };
-  }, [activeCard?.id, activeCard?.zh, digDeeperPrompt?.zh, lang, isLandscape, checkScrollOverflow]);
+    // motionKey / bounceCount remount the question node, so it must be fitted again
+  }, [activeCard?.id, activeCard?.zh, digDeeperPrompt?.zh, lang, isLandscape, motionKey, bounceCount, checkScrollOverflow]);
 
   // Paper-cut Card Back (Landscape Board mode before rolling dice — PLAN.md §4.4)
   if (!activeCard) {
@@ -166,7 +167,8 @@ export default function CardStage({
     ? uiText(lang, activeCard.tagZh || '小挑戰', activeCard.tagEn || 'Challenge')
     : null;
   const customTag = activeCard.isCustom ? uiText(lang, '自訂話題', 'Custom') : null;
-  const paper = isChallenge ? CHALLENGE_PAPER : LEVEL_PAPER[activeCard.level] || LEVEL_PAPER[1];
+  const isClosing = cardKind === 'closing';
+  const paper = isClosing ? CLOSING_PAPER : isChallenge ? CHALLENGE_PAPER : LEVEL_PAPER[activeCard.level] || LEVEL_PAPER[1];
   const markNote = specialNote || customTag;
   const bottomNote =
     isChallenge && (activeCard.tipZh || activeCard.tipEn)
@@ -204,7 +206,7 @@ export default function CardStage({
             style={{ animation: burnAnim }}
             aria-live="polite"
           >
-            <LevelMark lang={lang} level={activeCard.level || 1} challengeTag={challengeTag} note={markNote} compact={isLandscape} />
+            <LevelMark lang={lang} level={activeCard.level || 1} closing={isClosing} challengeTag={challengeTag} note={markNote} compact={isLandscape} />
             <div className="paper-card-scroll-wrap">
               <div
                 ref={scrollRef}
@@ -216,17 +218,29 @@ export default function CardStage({
                     ref={questionRef}
                     id="card-question-text"
                     className="paper-card-question"
+                    lang={isEnglishOnly ? 'en' : undefined}
                   >
                     {primaryText}
                   </h2>
 
                   {showEnglishSub && (
-                    <p className="paper-card-en" style={{ fontSize: `${enSubSize}px` }}>
+                    <p
+                      className="paper-card-en"
+                      lang="en"
+                      style={{ fontSize: `${enSubSize}px` }}
+                    >
                       {activeCard.en}
                     </p>
                   )}
 
-                  {bottomNote && <p className="paper-card-meta-bottom">{bottomNote}</p>}
+                  {bottomNote && (
+                    <p
+                      className="paper-card-meta-bottom"
+                      lang={isEnglishOnly ? 'en' : undefined}
+                    >
+                      {bottomNote}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -250,11 +264,14 @@ export default function CardStage({
                       `${digDeeperPrompt.askerName} asks`
                     )}
                   </span>
-                  <p className="paper-dig-text">
+                  <p
+                    className="paper-dig-text"
+                    lang={isEnglishOnly ? 'en' : undefined}
+                  >
                     {lang === 'en' ? digDeeperPrompt.en : digDeeperPrompt.zh}
                   </p>
                   {showDigEn && (
-                    <p className="paper-dig-en">{digDeeperPrompt.en}</p>
+                    <p className="paper-dig-en" lang="en">{digDeeperPrompt.en}</p>
                   )}
                 </div>
               </div>

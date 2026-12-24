@@ -6,6 +6,7 @@
 
 :root {
   --font-main: 'Chiron GoRound TC', 'Noto Sans HK', 'PingFang HK', sans-serif;
+  --font-en: ui-rounded, 'SF Pro Rounded', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 
   /* Core Design Tokens (PLAN.md §3) */
   --gold: #FFB638;
@@ -1926,8 +1927,15 @@ button:disabled {
   text-wrap: balance;
 }
 
+.paper-card-question[lang='en'],
+.paper-card-meta-bottom[lang='en'],
+.paper-dig-text[lang='en'] {
+  font-family: var(--font-en);
+}
+
 .paper-card-en {
   margin: 0;
+  font-family: var(--font-en);
   line-height: 1.42;
   font-weight: 500;
   color: var(--sub-ink-en);
@@ -1972,6 +1980,7 @@ button:disabled {
 
 .paper-dig-en {
   margin: 4px 0 0;
+  font-family: var(--font-en);
   font-size: 13px;
   line-height: 1.35;
   font-weight: 500;
@@ -2487,4 +2496,72 @@ button:disabled {
 .paper-dig-face { width: 46px; flex-shrink: 0; align-self: flex-end; margin-bottom: -12px; animation: camperPop 0.32s 0.22s ease-out both; }
 .paper-card-face.is-landscape .paper-dig-face { width: 40px; margin-bottom: -8px; }
 @media (max-height: 700px) and (orientation: portrait) { .paper-dig-face { width: 38px; margin-bottom: -8px; } .paper-card-stack .paper-card-body { gap: 8px; } }
-@media (prefers-reduced-motion: reduce) { .moon-ask-panel.is-closing { display: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .moon-ask-panel.is-closing,
+  .is-closed .board-icon-tile {
+    display: none;
+  }
+}
+
+/* === Finale: 熄火收場 === */
+.board-pawn-wrap.is-in-tent { opacity: 0; transition: left 0.55s ease-in-out, top 0.55s ease-in-out, width 0.55s ease-in, opacity 0.2s 0.5s; }
+.board-stoke-pill.is-close { background: var(--cream); color: var(--ink); box-shadow: 0 4px 0 var(--paper-edge); }
+@keyframes tileOut { to { transform: scale(0) rotate(40deg); } }
+.is-closed .board-icon-tile { animation: tileOut 0.36s calc(0.5s + var(--i) * 0.06s) ease-in both !important; }
+.is-closed .paper-fire-glow, .is-closed .paper-fire-svg g { transition-duration: 1.5s !important; transition-timing-function: ease-in !important; }
+@keyframes lamp { 50% { fill: #FFC24A; } }
+.tent-lamp { animation: lamp 3.2s ease-in-out infinite; }
+.board-embers { position: absolute; z-index: 7; pointer-events: none; }
+@keyframes emberIn { from { opacity: 0; } }
+@keyframes emberGlow { 50% { opacity: 0.35; } }
+.ember-glow { animation: emberIn 0.5s 1.2s both, emberGlow 2.4s 1.7s ease-in-out infinite; }
+@keyframes smoke { 0% { opacity: 0; transform: translateY(26px) scaleX(0.7); } 35% { opacity: 0.4; } 100% { opacity: 0; transform: translateY(-46px) scaleX(1.3); } }
+.ember-smoke { transform-origin: 60px 90px; opacity: 0; animation: smoke 3.4s 1.4s ease-out infinite; }
+.closed-stars { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 5; pointer-events: none; }
+@keyframes starIn { from { opacity: 0; } }
+.closed-stars circle { animation: starIn 0.5s both; }
+.closed-words { position: absolute; z-index: 30; text-align: center; color: var(--cream); }
+.closed-words p { margin: 0; font-size: 18px; font-weight: 500; }
+.closed-words h1 { margin: 2px 0 8px; font-size: 40px; line-height: 1.2; font-weight: 900; }
+.closed-words h1 b { font-size: 64px; color: var(--gold); }
+.closed-words button { margin-top: 26px; min-width: 200px; height: 60px; border-radius: 14px; background: var(--gold); color: var(--ink); font-size: 21px; font-weight: 900; box-shadow: 0 5px 0 var(--tile-stoke-edge); }
+@keyframes wordsIn { from { opacity: 0; transform: translateY(16px); } }
+.closed-words > * { animation: wordsIn 0.5s 1.9s ease-out both; }
+.closed-words > :nth-child(2) { animation-delay: 2.05s; }
+.closed-words > :nth-child(3) { animation-delay: 2.2s; }
+.closed-words > :nth-child(4) { animation-delay: 2.6s; }
+
+/* Leave sheet */
+.leave-choice { width: 100%; min-height: 72px; padding: 12px 18px; border-radius: 14px; background: var(--paper-muted); color: var(--ink); box-shadow: 0 5px 0 var(--paper-edge); text-align: left; display: flex; flex-direction: column; justify-content: center; gap: 2px; margin-bottom: 5px; }
+.leave-choice b { font-size: 20px; font-weight: 900; }
+.leave-choice span { font-size: 15px; font-weight: 500; }
+.leave-choice.is-fire { background: var(--gold); box-shadow: 0 5px 0 var(--tile-stoke-edge); }
+
+/* Resume ticket on the lobby */
+.resume-ticket { position: absolute; z-index: 8; left: 16px; right: 76px; top: max(10px, calc(var(--safe-top) + 4px)); height: 46px; padding: 0 12px 0 8px; border-radius: 12px; background: var(--cream); color: var(--ink); box-shadow: 0 4px 0 var(--paper-edge); display: flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 14px; }
+.resume-ticket b { flex: 1; text-align: left; font-size: 16px; font-weight: 900; }
+.resume-faces { display: flex; }
+.resume-faces img { width: 30px; margin-right: -12px; }
+.resume-faces img:last-child { margin-right: 0; }
+
+/* Supply cards fly into the camper's hands */
+.loot-fly { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+@keyframes lootFly { 0% { opacity: 0; transform: translate(130px, -330px) scale(0.4); } 25%, 45% { opacity: 1; transform: translate(calc(130px + var(--sx)), -300px) rotate(var(--r)) scale(1.25); } 92% { opacity: 1; transform: translate(0, 0) rotate(0) scale(0.6); } 100% { opacity: 0; transform: translate(0, 6px) scale(0.3); } }
+.loot-fly span { position: absolute; left: 12px; bottom: 14px; width: 44px; height: 58px; border-radius: 8px; border: 3px solid var(--cream); font-size: 22px; font-weight: 900; line-height: 52px; text-align: center; color: var(--ink); --sx: -58px; --r: -10deg; animation: lootFly 1.15s 0.55s cubic-bezier(.5,0,.4,1) both; }
+.loot-fly .is-burn { background: #F0633F; }
+.loot-fly .is-reverse { background: #6FBF95; --sx: 0px; --r: 2deg; animation-delay: 0.67s; }
+.loot-fly .is-dig { background: #7CC4DC; --sx: 58px; --r: 12deg; animation-delay: 0.79s; }
+@keyframes lootPlus { 0% { opacity: 0; transform: scale(0.3); } 25%, 70% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-20px); } }
+.loot-fly b { position: absolute; left: 14px; top: -22px; padding: 1px 9px; border-radius: 8px; background: var(--cream); color: var(--ink); font-size: 18px; animation: lootPlus 1.1s 1.75s both; }
+.app-frame.is-landscape .loot-fly span { width: 32px; height: 42px; line-height: 36px; font-size: 16px; left: 6px; }
+@media (prefers-reduced-motion: reduce) { .loot-fly { display: none; } }
+
+/* Room for the last row's paper edge */
+.paper-target-grid { padding-bottom: 8px; }
+
+.tent-zzz { position: absolute; z-index: 12; pointer-events: none; color: var(--cream); font-weight: 900; line-height: 1; }
+@keyframes zzz { 0% { opacity: 0; transform: translate(-6px, 14px) scale(0.6); } 40%, 70% { opacity: 1; } 100% { opacity: 0; transform: translate(10px, -16px) scale(1.15); } }
+.tent-zzz span { position: absolute; opacity: 0; animation: zzz 3s 2.2s ease-out infinite; }
+.tent-zzz span:nth-child(2) { left: 0.6em; top: -0.7em; animation-delay: 2.7s; }
+.tent-zzz span:nth-child(3) { left: 1.3em; top: -1.4em; animation-delay: 3.2s; }
+.resume-ticket { min-width: 0; }
