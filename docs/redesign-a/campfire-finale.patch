@@ -1,0 +1,1222 @@
+diff --git a/src/App.jsx b/src/App.jsx
+index 0e310f9..9b7039a 100644
+--- a/src/App.jsx
++++ b/src/App.jsx
+@@ -17,11 +17,16 @@ import {
+   getPortraitBoardPoint,
+   getStageMetrics,
+ } from './utils/layoutMath';
++import { addWarmth, questionsPerLevel, warmthToLevel } from './utils/pacing';
++import { CLOSING_CARDS } from './data/closing';
++import { clearSavedGame, loadSavedGame, storeSavedGame } from './engine/savedGame';
+ import AmbientSky from './components/AmbientSky';
+ import SetupScreen from './components/SetupScreen';
+ import SettingsSheet from './components/SettingsSheet';
+ import PlayersSheet from './components/PlayersSheet';
+ import BoardRing from './components/BoardRing';
++import CampClosed from './components/CampClosed';
++import LootFly from './components/LootFly';
+ import MoonAsk from './components/MoonAsk';
+ import CardStage from './components/CardStage';
+ import { ResponderActionsRow } from './components/ActionBar';
+@@ -54,13 +59,6 @@ function makeDefaultPlayers(count = 4) {
+   });
+ }
+ 
+-function warmthToLevel(warmth) {
+-  if (warmth >= 9) return 4;
+-  if (warmth >= 6) return 3;
+-  if (warmth >= 3) return 2;
+-  return 1;
+-}
+-
+ function prefersReducedMotion() {
+   if (typeof window === 'undefined' || !window.matchMedia) return false;
+   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+@@ -94,9 +92,14 @@ export default function App() {
+     'icebreaker',
+     'midnight',
+   ]);
+-  const [players, setPlayers] = useState(() => makeDefaultPlayers(4));
++  const [savedGame, setSavedGame] = useState(() => loadSavedGame());
++  const [players, setPlayers] = useState(() =>
++    savedGame
++      ? savedGame.players.map((p) => ({ ...p, position: 0, hand: makeHand() }))
++      : makeDefaultPlayers(4)
++  );
+   const [customCards, setCustomCards] = useState(() => loadCustomCards());
+-  const [openSheet, setOpenSheet] = useState(null); // null | 'settings' | 'players' | 'packs' | 'depth' | 'custom' | 'reverse'
++  const [openSheet, setOpenSheet] = useState(null); // null | 'settings' | 'players' | 'packs' | 'depth' | 'custom' | 'reverse' | 'leave'
+ 
+   // Ignition & Transition Animation State
+   const [matchPhase, setMatchPhase] = useState('idle'); // 'idle' | 'burn' | 'toss' | 'gone'
+@@ -111,6 +114,10 @@ export default function App() {
+   const [currentPlayerIndex, setCurrentPlayerIndex] = useState(0);
+   const [warmthPoints, setWarmthPoints] = useState(0);
+   const [selectedLevels, setSelectedLevels] = useState(() => [1]); // sorted non-empty subset of [1, 2, 3, 4]
++  const [answered, setAnswered] = useState(0); // questions finished this game
++  const [levelStart, setLevelStart] = useState(0); // `answered` when the current level began
++  const [finale, setFinale] = useState(null); // null | { done: playerId[], closed: boolean }
++  const [lootFx, setLootFx] = useState(0);
+   const [undoStack, setUndoStack] = useState([]);
+ 
+   const [diceValue, setDiceValue] = useState(1);
+@@ -258,16 +265,20 @@ export default function App() {
+   );
+ 
+   const activeLevel = useMemo(() => {
+-    if (isProgressive) return warmthToLevel(warmthPoints);
++    if (isProgressive) return warmthToLevel(warmthPoints, players.length);
+     if (selectedLevels.length >= 4) return 2;
+     return selectedLevels[0] || 1;
+   }, [
+     isProgressive,
+     warmthPoints,
+     selectedLevels,
++    players.length,
+   ]);
+ 
+-  const themeLevel = screen === 'setup' && !lit ? 0 : activeLevel;
++  const isClosed = Boolean(finale?.closed);
++  const themeLevel = (screen === 'setup' && !lit) || isClosed ? 0 : activeLevel;
++  const answersInLevel = answered - levelStart;
++  const canClose = isProgressive && activeLevel >= 4 && answersInLevel >= players.length;
+   const currentPlayer = players[currentPlayerIndex] || players[0];
+   const activeResponder =
+     (reversedToPlayerId && players.find((p) => p.id === reversedToPlayerId)) || currentPlayer;
+@@ -395,7 +406,7 @@ export default function App() {
+   const pullTopicCard = useCallback(
+     (overrideLevel = null, note = null, preserveResponder = false) => {
+       const targetLevel =
+-        overrideLevel ?? (isProgressive ? warmthToLevel(warmthPoints) : activeLevelFilter);
++        overrideLevel ?? (isProgressive ? warmthToLevel(warmthPoints, players.length) : activeLevelFilter);
+ 
+       const card = drawSmartCard({
+         selectedPacks,
+@@ -478,6 +489,10 @@ export default function App() {
+       setBoardTiles(generateProceduralBoard());
+       setCurrentPlayerIndex(0);
+       setWarmthPoints(0);
++      setAnswered(0);
++      setLevelStart(0);
++      setFinale(null);
++      setLootFx(0);
+       setUndoStack([]);
+       setTurnRolled(false);
+       setShowBoardCardView(false);
+@@ -636,11 +651,108 @@ export default function App() {
+     setBounceCount(0);
+     setLeaping(false);
+     setWarmthPoints(0);
++    setAnswered(0);
++    setLevelStart(0);
++    setFinale(null);
++    setLootFx(0);
++    setOpenSheet(null);
++    setSavedGame(loadSavedGame());
+     setUndoStack([]);
+     setCurrentPlayerIndex(0);
+     setPlayers((prev) => prev.map((p) => ({ ...p, position: 0, hand: makeHand() })));
+   };
+ 
++  // === Resume "頭先嗰局" exactly where it stopped ===
++  const restoreGame = (g) => {
++    setGameMode(g.gameMode);
++    setProgressionMode(g.progressionMode);
++    setSelectedPacks(g.selectedPacks);
++    setSelectedLevels(g.selectedLevels);
++    setPlayers(g.players);
++    setBoardTiles(g.boardTiles);
++    setCurrentPlayerIndex(g.currentPlayerIndex);
++    setWarmthPoints(g.warmthPoints);
++    setAnswered(g.answered);
++    setLevelStart(g.levelStart);
++    setFinale(g.finale);
++    setSessionDrawnIds(g.sessionDrawnIds);
++    setSessionChallengeIds(g.sessionChallengeIds);
++    setLastPack(g.lastPack);
++    setActiveCard(g.activeCard);
++    setCardKind(g.cardKind);
++    setSpecialNote(g.specialNote);
++    setDigDeeperPrompt(g.digDeeperPrompt);
++    setReversedToPlayerId(g.reversedToPlayerId);
++    setPreviousResponderId(g.previousResponderId);
++    setTurnRolled(g.turnRolled);
++    setShowBoardCardView(g.showBoardCardView);
++    setUndoStack([]);
++    setCardMotion('idle');
++    setMatchPhase('idle');
++    setLeavingLobby(false);
++    setLit(true);
++    setScreen('play');
++    setBusy(false);
++  };
++
++  const handleResume = () => {
++    if (!savedGame || matchPhase !== 'idle' || lit || leavingLobby) return;
++    clearAllTimers();
++    setOpenSheet(null);
++    setToast(null);
++    soundEngine.playStokeFire();
++    if (prefersReducedMotion()) {
++      restoreGame(savedGame);
++      return;
++    }
++    setLit(true);
++    triggerPuff();
++    after(550, () => setLeavingLobby(true));
++    after(1050, () => restoreGame(savedGame));
++  };
++
++  const isPlaying = screen === 'play' && !isClosed;
++
++  // Keep the table's game on this phone, saved whenever a move settles
++  useEffect(() => {
++    if (!isPlaying || busy || enteringPlay || (answered === 0 && !activeCard)) return;
++    storeSavedGame({
++      gameMode, progressionMode, selectedPacks, selectedLevels, players, boardTiles,
++      currentPlayerIndex, warmthPoints, answered, levelStart, finale, sessionDrawnIds,
++      sessionChallengeIds, lastPack, activeCard, cardKind, specialNote, digDeeperPrompt,
++      reversedToPlayerId, previousResponderId, turnRolled, showBoardCardView,
++    });
++  }, [
++    isPlaying, busy, enteringPlay, gameMode, progressionMode, selectedPacks, selectedLevels, players,
++    boardTiles, currentPlayerIndex, warmthPoints, answered, levelStart, finale, sessionDrawnIds,
++    sessionChallengeIds, lastPack, activeCard, cardKind, specialNote, digDeeperPrompt,
++    reversedToPlayerId, previousResponderId, turnRolled, showBoardCardView,
++  ]);
++
++  // Nobody touches the phone while talking: keep the screen awake during a game
++  useEffect(() => {
++    if (!isPlaying || !navigator.wakeLock) return undefined;
++    let lock = null;
++    let live = true;
++    const hold = () => {
++      if (document.visibilityState !== 'visible') return;
++      navigator.wakeLock
++        .request('screen')
++        .then((l) => {
++          if (live) lock = l;
++          else l.release();
++        })
++        .catch(() => {}); // Low battery mode may refuse
++    };
++    hold();
++    document.addEventListener('visibilitychange', hold);
++    return () => {
++      live = false;
++      document.removeEventListener('visibilitychange', hold);
++      lock?.release().catch(() => {});
++    };
++  }, [isPlaying]);
++
+   // === Settings & Depth Sheet Handlers ===
+   const handleSelectMode = (nextMode) => {
+     if (nextMode === gameMode) return;
+@@ -664,7 +776,7 @@ export default function App() {
+     soundEngine.playCardFlip();
+ 
+     if (nextMode === 'cards') {
+-      const cardLevel = isProgressive ? warmthToLevel(warmthPoints) : activeLevelFilter;
++      const cardLevel = isProgressive ? warmthToLevel(warmthPoints, players.length) : activeLevelFilter;
+       if (screen === 'play' && !activeCard) {
+         const drawn = pullTopicCard(cardLevel);
+         if (drawn) {
+@@ -718,7 +830,7 @@ export default function App() {
+ 
+     if (depthKey === 'auto') {
+       setProgressionMode('progressive');
+-      redrawCardIfNeeded(warmthToLevel(warmthPoints), false);
++      redrawCardIfNeeded(warmthToLevel(warmthPoints, players.length), false);
+       return;
+     }
+ 
+@@ -750,10 +862,10 @@ export default function App() {
+ 
+   const handleManualStoke = () => {
+     if (busy || !isProgressiveBoard) return;
+-    const currLv = warmthToLevel(warmthPoints);
++    const currLv = warmthToLevel(warmthPoints, players.length);
+     if (currLv >= 4) return;
+-    const nextThreshold = currLv * 3;
+-    setWarmthPoints(nextThreshold);
++    setWarmthPoints(currLv * questionsPerLevel(players.length));
++    setLevelStart(answered);
+     triggerPuff();
+     soundEngine.playStokeFire();
+   };
+@@ -762,7 +874,7 @@ export default function App() {
+   const resolveLandedTile = (pIndex, finalPos, instant = false) => {
+     const tile = boardTiles[finalPos];
+     const landedPlayer = players[pIndex];
+-    const currLv = isProgressive ? warmthToLevel(warmthPoints) : activeLevelFilter;
++    const currLv = isProgressive ? warmthToLevel(warmthPoints, players.length) : activeLevelFilter;
+ 
+     // Compute exact rise origin vector from the landed tile to the card center
+     const [tx, ty] = isLandscape
+@@ -791,18 +903,25 @@ export default function App() {
+         )
+       );
+       soundEngine.playReaction();
++      setLootFx((k) => k + 1);
+       pullTopicCard(
+         currLv,
+         { kind: 'loot', playerId: landedPlayer.id },
+         false
+       );
+     } else if (tile.type === 'stoke') {
+-      const nextWarmth = warmthPoints + 2;
++      const nextWarmth = addWarmth({
++        warmth: warmthPoints,
++        gain: 2,
++        playerCount: players.length,
++        answersInLevel,
++      });
+       setWarmthPoints(nextWarmth);
++      if (warmthToLevel(nextWarmth, players.length) > currLv) setLevelStart(answered);
+       triggerPuff();
+       soundEngine.playStokeFire();
+       const boostedLv = isProgressive
+-        ? warmthToLevel(nextWarmth)
++        ? warmthToLevel(nextWarmth, players.length)
+         : selectedLevels.length >= 4
+           ? 'mixed'
+           : Math.min(4, Math.max(...selectedLevels) + 1);
+@@ -813,7 +932,7 @@ export default function App() {
+       );
+     } else if (tile.type === 'star') {
+       const deeper = isProgressive
+-        ? Math.min(4, warmthToLevel(warmthPoints) + 1)
++        ? Math.min(4, warmthToLevel(warmthPoints, players.length) + 1)
+         : selectedLevels.length >= 4
+           ? 4
+           : Math.min(4, Math.max(...selectedLevels) + 1);
+@@ -850,6 +969,11 @@ export default function App() {
+     clearAllTimers();
+     setToast(null);
+ 
++    if (finale) {
++      showClosingCard('rise');
++      return;
++    }
++
+     const steps = 1 + Math.floor(Math.random() * 4);
+     const pIndex = currentPlayerIndex;
+     const pId = players[pIndex].id;
+@@ -918,6 +1042,9 @@ export default function App() {
+     previousResponderId,
+     bounceCount,
+     warmthPoints,
++    answered,
++    levelStart,
++    finale,
+     players: players.map((p) => ({ ...p, hand: { ...p.hand } })),
+     turnRolled,
+     showBoardCardView,
+@@ -1022,6 +1149,74 @@ export default function App() {
+     }
+   };
+ 
++  // === 熄火收場: one last question each, the fire drops a notch, then lights out ===
++  const drawClosingCard = (usedIds) => {
++    const pool = CLOSING_CARDS.filter((c) => !usedIds.includes(c.id));
++    const card = pool[Math.floor(Math.random() * pool.length)];
++    setCardKind('closing');
++    setActiveCard(card);
++    setSessionDrawnIds((prev) => [...prev, card.id]);
++    return card;
++  };
++
++  const clearCard = () => {
++    setActiveCard(null);
++    setSpecialNote(null);
++    setDigDeeperPrompt(null);
++    setReversedToPlayerId(null);
++    setPreviousResponderId(null);
++    setBounceCount(0);
++    setLeaping(false);
++    setTurnRolled(false);
++    setShowBoardCardView(false);
++    setCardMotion('idle');
++  };
++
++  const showClosingCard = (motion) => {
++    drawClosingCard(sessionDrawnIds);
++    setRiseOrigin({ fx: 0, fy: isLandscape ? 0 : Math.round((384 - 470) * metrics.scale) });
++    setTurnRolled(true);
++    setShowBoardCardView(true);
++    soundEngine.playCardFlip();
++    if (prefersReducedMotion()) return;
++    setCardMotion(motion);
++    setMotionKey((k) => k + 1);
++    setBusy(true);
++    after(750, () => {
++      setCardMotion('idle');
++      setBusy(false);
++    });
++  };
++
++  const handleStartFinale = () => {
++    if (busy || finale) return;
++    clearAllTimers();
++    setOpenSheet(null);
++    setToast(null);
++    setUndoStack([]);
++    setLootFx(0);
++    clearCard();
++    setFinale({ done: [], closed: false });
++    if (gameMode === 'cards') showClosingCard('deal');
++  };
++
++  const finishClosingTurn = () => {
++    const done = [...finale.done, currentPlayer.id];
++    const closed = done.length >= players.length;
++    clearCard();
++    setFinale({ done, closed });
++    soundEngine.playHop();
++    if (closed) {
++      setUndoStack([]);
++      clearSavedGame();
++      setBusy(false);
++      return;
++    }
++    setCurrentPlayerIndex((currentPlayerIndex + 1) % players.length);
++    if (gameMode === 'cards') showClosingCard('deal');
++    else setBusy(false);
++  };
++
+   // === Answer Done ("XX答完" — 0.58s fly to fire, advance turn to ORIGINAL player's next!) ===
+   const handleNextTurn = () => {
+     if (busy || !activeCard) return;
+@@ -1031,17 +1226,29 @@ export default function App() {
+ 
+     const finishTurn = () => {
+       setUndoStack((prev) => [...prev.slice(-4), snap]);
++      setAnswered(answered + 1);
++      setLootFx(0);
++      if (finale) {
++        finishClosingTurn();
++        return;
++      }
+ 
+       const nextIdx = (currentPlayerIndex + 1) % players.length;
+       setCurrentPlayerIndex(nextIdx);
+ 
+       let nextWarmth = warmthPoints;
+       if (isProgressive) {
+-        const prevLv = warmthToLevel(warmthPoints);
+-        nextWarmth = warmthPoints + 1;
++        const prevLv = warmthToLevel(warmthPoints, players.length);
++        nextWarmth = addWarmth({
++          warmth: warmthPoints,
++          gain: 1,
++          playerCount: players.length,
++          answersInLevel: answersInLevel + 1,
++        });
+         setWarmthPoints(nextWarmth);
+-        const nextLv = warmthToLevel(nextWarmth);
++        const nextLv = warmthToLevel(nextWarmth, players.length);
+         if (nextLv > prevLv) {
++          setLevelStart(answered + 1);
+           soundEngine.playStokeFire();
+           if (gameMode === 'cards') {
+             const lvMeta = getLevelMeta(nextLv);
+@@ -1071,7 +1278,7 @@ export default function App() {
+         triggerPuff();
+         setBusy(false);
+       } else {
+-        const nextCardLevel = isProgressive ? warmthToLevel(nextWarmth) : activeLevelFilter;
++        const nextCardLevel = isProgressive ? warmthToLevel(nextWarmth, players.length) : activeLevelFilter;
+         pullTopicCard(nextCardLevel, null, false);
+         if (prefersReducedMotion()) {
+           setCardMotion('idle');
+@@ -1109,6 +1316,10 @@ export default function App() {
+     setPlayers(snap.players);
+     setCurrentPlayerIndex(snap.currentPlayerIndex);
+     setWarmthPoints(snap.warmthPoints);
++    setAnswered(snap.answered);
++    setLevelStart(snap.levelStart);
++    setFinale(snap.finale);
++    setLootFx(0);
+     setActiveCard(snap.activeCard);
+     setCardKind(snap.cardKind);
+     setSpecialNote(snap.specialNote);
+@@ -1155,9 +1366,9 @@ export default function App() {
+     .join(' ');
+ 
+   const isPortraitCardView =
+-    screen === 'play' && !isLandscape && (gameMode === 'cards' || showBoardCardView);
++    screen === 'play' && !isLandscape && !isClosed && (gameMode === 'cards' || showBoardCardView);
+   const sheetVars = { '--gy': `${metrics.sz(384 - 470)}px` };
+-  const showMoon = screen === 'setup';
++  const showMoon = screen === 'setup' || isClosed;
+ 
+   const handleSelectLang = (nextLang) => {
+     soundEngine.playHop();
+@@ -1219,7 +1430,7 @@ export default function App() {
+         <AmbientSky isLandscape={isLandscape} showMoon={showMoon} />
+ 
+         {/* Stationary Settings Button (top-right normally; bottom-left in Landscape Board matching storyboard #20) */}
+-        <button
++        {!isClosed && <button
+           id="open-settings-btn"
+           type="button"
+           className={`paper-topbar-settings ${
+@@ -1236,10 +1447,10 @@ export default function App() {
+           aria-label={uiText(lang, '設定', 'Settings')}
+         >
+           <SettingsIcon />
+-        </button>
++        </button>}
+ 
+         {/* In-game Top Bar (Back + Undo Previous Card + Level Name Pill) */}
+-        {screen === 'play' && (
++        {screen === 'play' && !isClosed && (
+           <div className={`paper-play-topbar ${isLandscape ? 'is-landscape' : ''}`}>
+             <div className="paper-topbar-left">
+               <button
+@@ -1255,13 +1466,13 @@ export default function App() {
+                   if (gameMode === 'board' && showBoardCardView && !isLandscape) {
+                     setShowBoardCardView(false);
+                   } else {
+-                    handleReturnHome();
++                    setOpenSheet('leave');
+                   }
+                 }}
+                 aria-label={
+                   gameMode === 'board' && showBoardCardView && !isLandscape
+                     ? uiText(lang, '返回棋盤', 'Back to board')
+-                    : uiText(lang, '返回大堂', 'Back to lobby')
++                    : uiText(lang, '歇一歇', 'Take a break')
+                 }
+               >
+                 <BackArrowIcon />
+@@ -1347,11 +1558,13 @@ export default function App() {
+             }}
+             onOpenPacksSheet={() => setOpenSheet('packs')}
+             onStrikeStart={handleStrikeStart}
++            savedGame={savedGame}
++            onResume={handleResume}
+           />
+         )}
+ 
+         {/* === SCREEN 2A: BOARD STAGE (Portrait Fullscreen / Landscape Left Half) === */}
+-        {screen === 'play' && gameMode === 'board' && (
++        {screen === 'play' && (gameMode === 'board' || isClosed) && (
+           <BoardRing
+             tiles={boardTiles}
+             players={players}
+@@ -1372,17 +1585,33 @@ export default function App() {
+             hasActiveCard={Boolean(activeCard)}
+             onManualStoke={handleManualStoke}
+             onRoll={handleRollDice}
+-            onViewCard={() => setShowBoardCardView(true)}
++            onViewCard={() => {
++              setLootFx(0);
++              setShowBoardCardView(true);
++            }}
+             cardOpen={!isLandscape && showBoardCardView}
++            finale={finale}
++            canClose={canClose && !finale}
++            onClose={handleStartFinale}
++          />
++        )}
++
++        {isClosed && (
++          <CampClosed
++            lang={lang}
++            answered={answered}
++            isLandscape={isLandscape}
++            metrics={metrics}
++            onHome={handleReturnHome}
+           />
+         )}
+ 
+-        {screen === 'play' && !isLandscape && (
++        {screen === 'play' && !isLandscape && !isClosed && (
+           <MoonAsk
+               lang={lang}
+               players={players}
+               responderId={activeResponderId}
+-              available={Boolean(activeCard) && cardKind !== 'challenge' && (gameMode === 'cards' || showBoardCardView)}
++              available={Boolean(activeCard) && cardKind === 'topic' && (gameMode === 'cards' || showBoardCardView)}
+               used={Boolean(resolvedDigDeeper)}
+               unlimited={unlimitedActions}
+               busy={busy}
+@@ -1411,6 +1640,7 @@ export default function App() {
+               onCardBackClick={handleRollDice}
+             />
+ 
++            {!finale && (
+             <ResponderActionsRow
+               lang={lang}
+               hand={responderHand}
+@@ -1420,6 +1650,7 @@ export default function App() {
+               onBurn={handleBurnCard}
+               onReverse={handleReverseCard}
+             />
++            )}
+ 
+             <div className="responder-bottom-bar">
+               <div className="responder-mascot-stage">
+@@ -1432,6 +1663,7 @@ export default function App() {
+                     style={{ animation: popAnim }}
+                   />
+                 </div>
++                {lootFx > 0 && <LootFly key={lootFx} lang={lang} />}
+                 {leaping && (
+                   <img
+                     key={`leap-${bounceCount}`}
+@@ -1461,7 +1693,7 @@ export default function App() {
+         )}
+ 
+         {/* === SCREEN 2C: LANDSCAPE RIGHT PANEL (Board Mode) OR CENTERED WIDE CARD (Pure Cards) === */}
+-        {screen === 'play' && isLandscape && (
++        {screen === 'play' && isLandscape && !isClosed && (
+           <main
+             className={`paper-landscape-panel ${
+               gameMode === 'cards' ? 'is-pure-cards' : 'is-board-side'
+@@ -1478,7 +1710,7 @@ export default function App() {
+               lang={lang}
+               players={players}
+               responderId={activeResponderId}
+-              available={Boolean(activeCard) && cardKind !== 'challenge' && true}
++              available={Boolean(activeCard) && cardKind === 'topic'}
+               used={Boolean(resolvedDigDeeper)}
+               unlimited={unlimitedActions}
+               busy={busy}
+@@ -1513,6 +1745,7 @@ export default function App() {
+                     style={{ animation: popAnim }}
+                   />
+                 </div>
++                {lootFx > 0 && <LootFly key={lootFx} lang={lang} />}
+                 {leaping && (
+                   <img
+                     key={`leap-l-${bounceCount}`}
+@@ -1524,6 +1757,7 @@ export default function App() {
+                 )}
+               </div>
+ 
++              {!finale && (
+               <ResponderActionsRow
+                 lang={lang}
+                 hand={responderHand}
+@@ -1534,6 +1768,7 @@ export default function App() {
+                 onBurn={handleBurnCard}
+                 onReverse={handleReverseCard}
+               />
++              )}
+ 
+               {gameMode === 'board' && !activeCard ? (
+                 <button
+@@ -1543,7 +1778,7 @@ export default function App() {
+                   disabled={busy}
+                   onClick={handleRollDice}
+                 >
+-                  {uiText(lang, '擲骰', 'Roll')}
++                  {finale ? uiText(lang, '最後一題', 'Last one') : uiText(lang, '擲骰', 'Roll')}
+                 </button>
+               ) : (
+                 <button
+@@ -1891,6 +2126,42 @@ export default function App() {
+         })()}
+ 
+         {/* === REVERSE TARGET PICKER SHEET (Paper Style) === */}
++        {openSheet === 'leave' && (
++          <div className="paper-sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="leave-sheet-title">
++            <button
++              type="button"
++              className="paper-sheet-scrim"
++              aria-label={uiText(lang, '繼續玩', 'Keep playing')}
++              onClick={() => setOpenSheet(null)}
++            />
++            <div className="paper-sheet">
++              <div className="paper-sheet-head">
++                <h2 id="leave-sheet-title" className="paper-sheet-title">
++                  {uiText(lang, '想停一停？', 'Taking a break?')}
++                </h2>
++                <button
++                  type="button"
++                  className="paper-sheet-close"
++                  onClick={() => setOpenSheet(null)}
++                  aria-label={uiText(lang, '繼續玩', 'Keep playing')}
++                >
++                  <CloseIcon />
++                </button>
++              </div>
++              {!finale && (
++                <button id="leave-finale-btn" type="button" className="leave-choice is-fire" onClick={handleStartFinale}>
++                  <b>{uiText(lang, '熄火收場', 'Put out the fire')}</b>
++                  <span>{uiText(lang, '每人答多一題就散場', 'One last question each')}</span>
++                </button>
++              )}
++              <button id="leave-home-btn" type="button" className="leave-choice" onClick={handleReturnHome}>
++                <b>{uiText(lang, '返開場', 'Back to start')}</b>
++                <span>{uiText(lang, '盤局會記住，之後可以繼續', 'Your game is saved for later')}</span>
++              </button>
++            </div>
++          </div>
++        )}
++
+         {openSheet === 'reverse' && (
+           <div
+             className="paper-sheet-backdrop"
+diff --git a/src/components/BoardRing.jsx b/src/components/BoardRing.jsx
+index 3e7477d..e74e9e2 100644
+--- a/src/components/BoardRing.jsx
++++ b/src/components/BoardRing.jsx
+@@ -54,6 +54,9 @@ export default function BoardRing({
+   onRoll,
+   onViewCard,
+   cardOpen = false,
++  finale = null,
++  canClose = false,
++  onClose,
+ }) {
+   const s = metrics.scale;
+   const activePlayer = players[currentPlayerIndex] || players[0];
+@@ -63,8 +66,12 @@ export default function BoardRing({
+   const lobbySeats = getLobbySeats(players.length, metrics, isLandscape);
+   const getPoint = isLandscape ? getLandscapeBoardPoint : getPortraitBoardPoint;
+ 
+-  const glowScale = 0.8 + activeLevel * 0.09 + puff;
+-  const fireScale = 0.62 + activeLevel * 0.1 + puff;
++  // Finale: every last answer takes one notch off the fire until it is out
++  const done = finale?.done || [];
++  const closed = Boolean(finale?.closed);
++  const left = finale ? (players.length - done.length) / players.length : 1;
++  const glowScale = closed ? 0 : (0.8 + activeLevel * 0.09) * (0.4 + 0.6 * left) + puff;
++  const fireScale = closed ? 0 : (0.62 + activeLevel * 0.1) * (0.3 + 0.7 * left) + puff;
+ 
+   // Oval ground center & radii in base coordinate space
+   const ovalCx = isLandscape ? 208 : 195;
+@@ -75,7 +82,7 @@ export default function BoardRing({
+     ? { left: 132, top: 48, w: 152, h: 114 }
+     : { left: 105, top: 84, w: 180, h: 136 };
+ 
+-  const campRingStroke = activePlayer?.position === 0 ? '#FFFFFF' : '#C98F45';
++  const campRingStroke = activePlayer?.position === 0 && !finale ? '#FFFFFF' : '#C98F45';
+ 
+   // Tile circle diameter & glyph size
+   const tileBaseW = isLandscape ? 46 : 54;
+@@ -97,7 +104,13 @@ export default function BoardRing({
+     let k = 1;
+     let z = 20;
+ 
+-    if (pos === 0) {
++    const inTent = done.includes(player.id);
++    if (inTent) {
++      k = isLandscape ? 0.36 : 0.44;
++      cx = isLandscape ? 208 : 195;
++      cy = isLandscape ? 131 : 184;
++      z = 9;
++    } else if (pos === 0) {
+       // Camp clearing formation: 1-4 in 1 row, 5-9 in 2 rows in front of tent (4 back + 5 front for 9P)
+       const c = peers.length;
+       const q = peers.indexOf(idx);
+@@ -145,7 +158,7 @@ export default function BoardRing({
+     const ds = (seat.w / Math.max(1, w)).toFixed(2);
+ 
+     const isHopping = hoppingPlayerId === player.id;
+-    const isTurn = idx === currentPlayerIndex;
++    const isTurn = idx === currentPlayerIndex && !inTent;
+     const imgAnim = isHopping
+       ? `${pos % 2 ? 'hopA' : 'hopB'} 0.28s ease-out`
+       : isTurn && !entering
+@@ -154,6 +167,7 @@ export default function BoardRing({
+ 
+     return {
+       player,
++      inTent,
+       mascot: getMascotById(player.mascotId),
+       left,
+       top,
+@@ -196,15 +210,17 @@ export default function BoardRing({
+     ? { left: metrics.x(182), top: metrics.y(286), size: metrics.sz(52) }
+     : { left: metrics.x(165), top: metrics.y(504), size: metrics.sz(60) };
+ 
+-  const stokeDisabled = busy || activeLevel >= 4;
++  const stokeDisabled = busy || Boolean(finale) || (activeLevel >= 4 && !canClose);
+   const stokeLabel =
+     activeLevel < 4
+       ? uiText(lang, '加柴', 'Stoke')
+-      : uiText(lang, '最旺喇', 'Max Fire');
++      : canClose
++        ? uiText(lang, '想收場？', 'Call it a night?')
++        : uiText(lang, '最旺喇', 'Max Fire');
+ 
+   return (
+     <section
+-      className={`paper-board-layer ${cardOpen ? 'is-card-open' : ''}`}
++      className={`paper-board-layer ${cardOpen ? 'is-card-open' : ''} ${closed ? 'is-closed' : ''}`}
+       aria-label={uiText(lang, '營火棋盤', 'Campfire board')}
+     >
+       {/* Flat Paper-Cut Oval Ground + Dashed Track */}
+@@ -280,7 +296,7 @@ export default function BoardRing({
+           type="button"
+           className="board-fire-btn"
+           disabled={stokeDisabled}
+-          onClick={onManualStoke}
++          onClick={canClose ? onClose : onManualStoke}
+           aria-label={
+             activeLevel < 4
+               ? uiText(lang, '加柴，升一級', 'Stoke fire to level up')
+@@ -298,8 +314,8 @@ export default function BoardRing({
+             height={fireGeo.boardFire.h}
+             fireTransition="transform 0.9s cubic-bezier(.2,1.9,.4,1)"
+           />
+-          <span
+-            className={`board-stoke-pill ${activeLevel >= 4 ? 'is-max' : ''}`}
++          {!finale && <span
++            className={`board-stoke-pill ${canClose ? 'is-close' : activeLevel >= 4 ? 'is-max' : ''}`}
+             style={{
+               fontSize: `${Math.max(12, Math.round((isLandscape ? 12.5 : 15) * s))}px`,
+               padding: `${Math.max(3, Math.round(4 * s))}px ${Math.max(9, Math.round(12 * s))}px`,
+@@ -307,7 +323,7 @@ export default function BoardRing({
+             }}
+           >
+             {stokeLabel}
+-          </span>
++          </span>}
+         </button>
+       ) : (
+         <div
+@@ -360,7 +376,7 @@ export default function BoardRing({
+           />
+           <path d="M90 12L30 98h120z" fill="#E4502F" />
+           <path d="M90 12L58 98h64z" fill="#FF9A2E" />
+-          <path d="M90 34L72 98h36z" fill="#6B3524" />
++          <path d="M90 34L72 98h36z" fill={done.length ? '#FFE08A' : '#6B3524'} className={closed ? 'tent-lamp' : ''} />
+           <path
+             d="M83 3l7 11 7-11"
+             stroke="#6B3524"
+@@ -394,7 +410,8 @@ export default function BoardRing({
+               background: meta.bg,
+               color: meta.fg,
+               boxShadow: `0 ${Math.max(3, Math.round(5 * s))}px 0 ${meta.edge}`,
+-              outline: isCurrentTile ? '4px solid #FFFFFF' : '0px solid transparent',
++              '--i': tileIndex,
++              outline: isCurrentTile && !finale ? '4px solid #FFFFFF' : '0px solid transparent',
+               animation: entering
+                 ? `pop 0.42s ${(0.18 + tileIndex * 0.045).toFixed(2)}s cubic-bezier(.3,.8,.4,1) both`
+                 : 'none',
+@@ -410,7 +427,7 @@ export default function BoardRing({
+       {pawnItems.map((item) => (
+         <div
+           key={item.player.id}
+-          className="board-pawn-wrap"
++          className={`board-pawn-wrap ${item.inTent ? 'is-in-tent' : ''}`}
+           style={{
+             left: item.left,
+             top: item.top,
+@@ -470,7 +487,34 @@ export default function BoardRing({
+       )}
+ 
+       {/* Portrait Bottom Turn & Roll Bar (Landscape uses right-hand column dock!) */}
+-      {!isLandscape && !cardOpen && (
++      {closed && (
++        <div
++          aria-hidden="true"
++          className="tent-zzz"
++          style={{ left: metrics.x(isLandscape ? 262 : 246), top: metrics.y(isLandscape ? 62 : 100), fontSize: metrics.sz(isLandscape ? 20 : 26) }}
++        >
++          <span>z</span>
++          <span>z</span>
++          <span>z</span>
++        </div>
++      )}
++      {closed && (
++        <svg
++          aria-hidden="true"
++          className="board-embers"
++          viewBox="0 0 120 150"
++          style={{
++            left: fireGeo.boardFire.left,
++            top: fireGeo.boardFire.top,
++            width: fireGeo.boardFire.w,
++            height: fireGeo.boardFire.h,
++          }}
++        >
++          <path className="ember-smoke" d="M60 116c-14-14 12-22 0-38s10-22 2-38" fill="none" stroke="#FFF1D6" strokeWidth="7" strokeLinecap="round" />
++          <path className="ember-glow" d="M40 128l12-4M60 126l14 3M50 136l18-3" stroke="#FF7A2E" strokeWidth="6" strokeLinecap="round" />
++        </svg>
++      )}
++      {!isLandscape && !cardOpen && !closed && (
+         <div
+           className="board-portrait-dock"
+           style={{
+@@ -525,7 +569,7 @@ export default function BoardRing({
+               onClick={onRoll}
+               disabled={busy}
+             >
+-              {uiText(lang, '擲骰', 'Roll')}
++              {finale ? uiText(lang, '最後一題', 'Last one') : uiText(lang, '擲骰', 'Roll')}
+             </button>
+           )}
+         </div>
+diff --git a/src/components/CampClosed.jsx b/src/components/CampClosed.jsx
+new file mode 100644
+index 0000000..8607c2f
+--- /dev/null
++++ b/src/components/CampClosed.jsx
+@@ -0,0 +1,30 @@
++import React from 'react';
++import { uiText } from '../data/packs';
++
++const STARS = [[60, 40, 2.4], [110, 92, 1.8], [252, 34, 2.2], [148, 24, 1.6], [70, 150, 2], [24, 190, 1.8], [352, 200, 2.2], [284, 180, 1.6], [334, 34, 1.8], [22, 112, 2.6], [128, 178, 1.6], [372, 74, 1.8]];
++
++/** Last scene: fire out, everyone in the tent, a sky full of stars. */
++export default function CampClosed({ lang, answered, isLandscape, metrics, onHome }) {
++  const pos = isLandscape
++    ? { left: metrics.x(430), right: 24, top: metrics.y(110) }
++    : { left: 20, right: 20, top: metrics.y(500) };
++  return (
++    <>
++      <svg className="closed-stars" aria-hidden="true" viewBox={isLandscape ? '0 0 844 390' : '0 0 390 844'} preserveAspectRatio="xMidYMid slice">
++        {STARS.map(([x, y, r], i) => (
++          <circle key={i} cx={isLandscape ? x * 2.1 : x} cy={isLandscape ? y * 0.6 : y} r={r} fill="#FFE4AE" style={{ animationDelay: `${1.3 + i * 0.09}s` }} />
++        ))}
++      </svg>
++      <main className="closed-words" style={pos}>
++        <p>{uiText(lang, '今晚傾咗', 'Tonight you shared')}</p>
++        <h1>
++          <b id="closed-count">{answered}</b> {uiText(lang, '題', answered === 1 ? 'story' : 'stories')}
++        </h1>
++        <p>{uiText(lang, '火熄咗，大家早啲唞。', 'The fire is out. Sleep well, everyone.')}</p>
++        <button id="closed-home-btn" type="button" onClick={onHome}>
++          {uiText(lang, '返開場', 'Back to start')}
++        </button>
++      </main>
++    </>
++  );
++}
+diff --git a/src/components/CardStage.jsx b/src/components/CardStage.jsx
+index 8ed148a..9fa4d9d 100644
+--- a/src/components/CardStage.jsx
++++ b/src/components/CardStage.jsx
+@@ -3,7 +3,7 @@ import { uiText } from '../data/packs';
+ import { getMascotById } from '../data/mascots';
+ import CampfireFlame from './CampfireFlame';
+ import LevelMark from './LevelMark';
+-import { CHALLENGE_PAPER, LEVEL_PAPER } from '../utils/levelPaper';
++import { CHALLENGE_PAPER, CLOSING_PAPER, LEVEL_PAPER } from '../utils/levelPaper';
+ 
+ /** Largest / smallest question size; the card picks the biggest one that fits. */
+ const FIT = {
+@@ -92,7 +92,8 @@ export default function CardStage({
+       live = false;
+       if (ro) ro.disconnect();
+     };
+-  }, [activeCard?.id, activeCard?.zh, digDeeperPrompt?.zh, lang, isLandscape, checkScrollOverflow]);
++    // motionKey / bounceCount remount the question node, so it must be fitted again
++  }, [activeCard?.id, activeCard?.zh, digDeeperPrompt?.zh, lang, isLandscape, motionKey, bounceCount, checkScrollOverflow]);
+ 
+   // Paper-cut Card Back (Landscape Board mode before rolling dice — PLAN.md §4.4)
+   if (!activeCard) {
+@@ -166,7 +167,8 @@ export default function CardStage({
+     ? uiText(lang, activeCard.tagZh || '小挑戰', activeCard.tagEn || 'Challenge')
+     : null;
+   const customTag = activeCard.isCustom ? uiText(lang, '自訂話題', 'Custom') : null;
+-  const paper = isChallenge ? CHALLENGE_PAPER : LEVEL_PAPER[activeCard.level] || LEVEL_PAPER[1];
++  const isClosing = cardKind === 'closing';
++  const paper = isClosing ? CLOSING_PAPER : isChallenge ? CHALLENGE_PAPER : LEVEL_PAPER[activeCard.level] || LEVEL_PAPER[1];
+   const markNote = specialNote || customTag;
+   const bottomNote =
+     isChallenge && (activeCard.tipZh || activeCard.tipEn)
+@@ -204,7 +206,7 @@ export default function CardStage({
+             style={{ animation: burnAnim }}
+             aria-live="polite"
+           >
+-            <LevelMark lang={lang} level={activeCard.level || 1} challengeTag={challengeTag} note={markNote} compact={isLandscape} />
++            <LevelMark lang={lang} level={activeCard.level || 1} closing={isClosing} challengeTag={challengeTag} note={markNote} compact={isLandscape} />
+             <div className="paper-card-scroll-wrap">
+               <div
+                 ref={scrollRef}
+diff --git a/src/components/LevelMark.jsx b/src/components/LevelMark.jsx
+index f5ea6b7..0c9c9d2 100644
+--- a/src/components/LevelMark.jsx
++++ b/src/components/LevelMark.jsx
+@@ -1,6 +1,6 @@
+ import React from 'react';
+ import { getLevelMeta, uiText } from '../data/packs';
+-import { CHALLENGE_PAPER, LEVEL_PAPER } from '../utils/levelPaper';
++import { CHALLENGE_PAPER, CLOSING_PAPER, LEVEL_PAPER } from '../utils/levelPaper';
+ 
+ const STAR = 'M10 1.6l2.5 5.3 5.8.8-4.2 4.1 1 5.8L10 14.8l-5.1 2.8 1-5.8L1.700 7.700l5.800-.8z';
+ 
+@@ -50,13 +50,19 @@ function Scene({ level }) {
+   );
+ }
+ 
+-export function LevelBadge({ level, challenge = false, size = 48 }) {
+-  const c = challenge ? CHALLENGE_PAPER : LEVEL_PAPER[level];
++export function LevelBadge({ level, challenge = false, closing = false, size = 48 }) {
++  const c = closing ? CLOSING_PAPER : challenge ? CHALLENGE_PAPER : LEVEL_PAPER[level];
+   return (
+     <svg aria-hidden="true" viewBox="0 0 64 70" width={size} height={(size * 70) / 64} style={{ display: 'block', flexShrink: 0 }}>
+       <circle cx="32" cy="37" r="31" fill={c.edge} />
+       <circle cx="32" cy="32" r="31" fill={c.bg} />
+-      {challenge ? (
++      {closing ? (
++        <>
++          <path d="M40 13a20 20 0 1 0 11 28 17 17 0 0 1-11-28z" fill="#FFE4AE" />
++          <circle cx="49" cy="20" r="2.500" fill="#FFF1D6" />
++          <circle cx="53" cy="31" r="1.800" fill="#FFF1D6" />
++        </>
++      ) : challenge ? (
+         <>
+           <path d="M22 13v39" stroke="#C98F45" strokeWidth="5" strokeLinecap="round" />
+           <path d="M25 14h26l-8 9.500 8 9.500H25z" fill="#F0633F" />
+@@ -81,14 +87,14 @@ export function LevelStars({ level, size = 17 }) {
+   );
+ }
+ 
+-export default function LevelMark({ lang, level, challengeTag, note, compact }) {
++export default function LevelMark({ lang, level, closing = false, challengeTag, note, compact }) {
+   const meta = level ? getLevelMeta(level) : null;
+   return (
+     <div className={`level-mark ${compact ? 'is-compact' : ''}`}>
+-      <LevelBadge level={level} challenge={Boolean(challengeTag)} size={compact ? 34 : 50} />
++      <LevelBadge level={level} challenge={Boolean(challengeTag)} closing={closing} size={compact ? 34 : 50} />
+       <div className="level-mark-text">
+-        <b>{challengeTag || uiText(lang, meta.shortZh, meta.shortEn)}</b>
+-        {!challengeTag && (
++        <b>{closing ? uiText(lang, '最後一題', 'Last question') : challengeTag || uiText(lang, meta.shortZh, meta.shortEn)}</b>
++        {!challengeTag && !closing && (
+           <span role="img" aria-label={uiText(lang, `深度 ${level}，最深 4`, `Depth ${level} of 4`)}>
+             <LevelStars level={level} size={compact ? 14 : 18} />
+           </span>
+diff --git a/src/components/LootFly.jsx b/src/components/LootFly.jsx
+new file mode 100644
+index 0000000..d340f70
+--- /dev/null
++++ b/src/components/LootFly.jsx
+@@ -0,0 +1,14 @@
++import React from 'react';
++import { uiText } from '../data/packs';
++
++/** Supply tile: one of each action card flies from the question into the camper's hands. */
++export default function LootFly({ lang }) {
++  return (
++    <div className="loot-fly" aria-hidden="true">
++      <span className="is-burn">{uiText(lang, '燒', 'Burn')}</span>
++      <span className="is-reverse">{uiText(lang, '彈', 'Pass')}</span>
++      <span className="is-dig">{uiText(lang, '問', 'Ask')}</span>
++      <b>+1</b>
++    </div>
++  );
++}
+diff --git a/src/components/SetupScreen.jsx b/src/components/SetupScreen.jsx
+index 35eaee9..1b05909 100644
+--- a/src/components/SetupScreen.jsx
++++ b/src/components/SetupScreen.jsx
+@@ -37,6 +37,8 @@ export default function SetupScreen({
+   onAddPlayer,
+   onOpenPacksSheet,
+   onStrikeStart,
++  savedGame = null,
++  onResume,
+ }) {
+   const [dragMx, setDragMx] = useState(0);
+   const [isDragging, setIsDragging] = useState(false);
+@@ -234,6 +236,28 @@ export default function SetupScreen({
+         leaving ? 'is-leaving' : ''
+       }`}
+     >
++      {savedGame && !isBusy && (
++        <button
++          id="resume-game-btn"
++          type="button"
++          className="resume-ticket"
++          style={
++            isLandscape
++              ? { left: metrics.x(28), top: metrics.y(240), width: strikerWidth, height: 40 }
++              : undefined
++          }
++          onClick={onResume}
++        >
++          <span className="resume-faces" aria-hidden="true">
++            {savedGame.players.slice(0, 3).map((p) => (
++              <img key={p.id} src={getMascotById(p.mascotId).image} alt="" />
++            ))}
++          </span>
++          <b>{uiText(lang, '繼續頭先嗰局', 'Resume last game')}</b>
++          <span>{uiText(lang, `傾咗 ${savedGame.answered} 題`, `${savedGame.answered} done`)}</span>
++        </button>
++      )}
++
+       {/* Title & Subtitle */}
+       <div
+         className={`lobby-header ${leaving ? 'is-leaving-up' : ''}`}
+@@ -245,7 +269,7 @@ export default function SetupScreen({
+               }
+             : {
+                 left: metrics.x(24),
+-                top: metrics.y(54),
++                top: savedGame ? Math.max(64, metrics.y(54)) : metrics.y(54),
+               }
+         }
+       >
+diff --git a/src/data/closing.js b/src/data/closing.js
+new file mode 100644
+index 0000000..bd7b093
+--- /dev/null
++++ b/src/data/closing.js
+@@ -0,0 +1,15 @@
++/** "熄火收場": one last question each. Short, warm, answerable by anyone. */
++export const CLOSING_CARDS = [
++  { id: 'end-1', zh: '今晚邊個講過嘅一句嘢，你會記住返屋企？', en: 'Which line from tonight will you carry home?' },
++  { id: 'end-2', zh: '今晚你發現咗邊個有一面係你以前唔知嘅？', en: 'Who showed you a side of them you had never seen?' },
++  { id: 'end-3', zh: '同你右手邊嗰位講一句多謝，多謝佢乜嘢？', en: 'Say thank you to the person on your right. What for?' },
++  { id: 'end-4', zh: '今晚邊一刻你笑得最開心？', en: 'When did you laugh hardest tonight?' },
++  { id: 'end-5', zh: '下次再圍埋，你想一齊做啲乜？', en: 'What should we all do together next time?' },
++  { id: 'end-6', zh: '有冇一條題目，你想再答多次？今次點答？', en: 'Which question would you like to answer again, and how?' },
++  { id: 'end-7', zh: '用三個字形容今晚。', en: 'Describe tonight in three words.' },
++  { id: 'end-8', zh: '今晚有邊句說話，你想講但未講？', en: 'What did you want to say tonight but have not yet?' },
++  { id: 'end-9', zh: '聽日起身，你想帶住今晚邊種感覺？', en: 'Which feeling from tonight do you want to wake up with?' },
++  { id: 'end-10', zh: '祝在座其中一位一件好事，你會祝邊個、祝乜？', en: 'Wish one person here something good. Who, and what?' },
++  { id: 'end-11', zh: '如果今晚有個名，你會叫佢做乜？', en: 'If tonight had a title, what would it be?' },
++  { id: 'end-12', zh: '今晚傾過嘅嘢，邊樣令你諗多咗？', en: 'What from tonight made you think twice?' },
++].map((c) => ({ ...c, level: 4, closing: true }));
+diff --git a/src/engine/savedGame.js b/src/engine/savedGame.js
+new file mode 100644
+index 0000000..f03560e
+--- /dev/null
++++ b/src/engine/savedGame.js
+@@ -0,0 +1,26 @@
++const KEY = 'campfire_saved_game_v1';
++
++export function loadSavedGame() {
++  try {
++    const g = JSON.parse(localStorage.getItem(KEY));
++    return g?.v === 1 && Array.isArray(g.players) && g.players.length >= 2 ? g : null;
++  } catch {
++    return null;
++  }
++}
++
++export function storeSavedGame(game) {
++  try {
++    localStorage.setItem(KEY, JSON.stringify({ v: 1, ...game }));
++  } catch {
++    // Storage full or blocked: the game still plays, it just cannot be resumed
++  }
++}
++
++export function clearSavedGame() {
++  try {
++    localStorage.removeItem(KEY);
++  } catch {
++    // Ignore
++  }
++}
+diff --git a/src/index.css b/src/index.css
+index af8bfc9..cbd2316 100644
+--- a/src/index.css
++++ b/src/index.css
+@@ -2488,3 +2488,66 @@ button:disabled {
+ .paper-card-face.is-landscape .paper-dig-face { width: 40px; margin-bottom: -8px; }
+ @media (max-height: 700px) and (orientation: portrait) { .paper-dig-face { width: 38px; margin-bottom: -8px; } .paper-card-stack .paper-card-body { gap: 8px; } }
+ @media (prefers-reduced-motion: reduce) { .moon-ask-panel.is-closing { display: none; } }
++
++/* === Finale: 熄火收場 === */
++.board-pawn-wrap.is-in-tent { opacity: 0; transition: left 0.55s ease-in-out, top 0.55s ease-in-out, width 0.55s ease-in, opacity 0.2s 0.5s; }
++.board-stoke-pill.is-close { background: var(--cream); color: var(--ink); box-shadow: 0 4px 0 var(--paper-edge); }
++@keyframes tileOut { to { transform: scale(0) rotate(40deg); } }
++.is-closed .board-icon-tile { animation: tileOut 0.36s calc(0.5s + var(--i) * 0.06s) ease-in both !important; }
++.is-closed .paper-fire-glow, .is-closed .paper-fire-svg g { transition-duration: 1.5s !important; transition-timing-function: ease-in !important; }
++@keyframes lamp { 50% { fill: #FFC24A; } }
++.tent-lamp { animation: lamp 3.2s ease-in-out infinite; }
++.board-embers { position: absolute; z-index: 7; pointer-events: none; }
++@keyframes emberIn { from { opacity: 0; } }
++@keyframes emberGlow { 50% { opacity: 0.35; } }
++.ember-glow { animation: emberIn 0.5s 1.2s both, emberGlow 2.4s 1.7s ease-in-out infinite; }
++@keyframes smoke { 0% { opacity: 0; transform: translateY(26px) scaleX(0.7); } 35% { opacity: 0.4; } 100% { opacity: 0; transform: translateY(-46px) scaleX(1.3); } }
++.ember-smoke { transform-origin: 60px 90px; opacity: 0; animation: smoke 3.4s 1.4s ease-out infinite; }
++.closed-stars { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 5; pointer-events: none; }
++@keyframes starIn { from { opacity: 0; } }
++.closed-stars circle { animation: starIn 0.5s both; }
++.closed-words { position: absolute; z-index: 30; text-align: center; color: var(--cream); }
++.closed-words p { margin: 0; font-size: 18px; font-weight: 500; }
++.closed-words h1 { margin: 2px 0 8px; font-size: 40px; line-height: 1.2; font-weight: 900; }
++.closed-words h1 b { font-size: 64px; color: var(--gold); }
++.closed-words button { margin-top: 26px; min-width: 200px; height: 60px; border-radius: 14px; background: var(--gold); color: var(--ink); font-size: 21px; font-weight: 900; box-shadow: 0 5px 0 var(--tile-stoke-edge); }
++@keyframes wordsIn { from { opacity: 0; transform: translateY(16px); } }
++.closed-words > * { animation: wordsIn 0.5s 1.9s ease-out both; }
++.closed-words > :nth-child(2) { animation-delay: 2.05s; }
++.closed-words > :nth-child(3) { animation-delay: 2.2s; }
++.closed-words > :nth-child(4) { animation-delay: 2.6s; }
++
++/* Leave sheet */
++.leave-choice { width: 100%; min-height: 72px; padding: 12px 18px; border-radius: 14px; background: var(--paper-muted); color: var(--ink); box-shadow: 0 5px 0 var(--paper-edge); text-align: left; display: flex; flex-direction: column; justify-content: center; gap: 2px; margin-bottom: 5px; }
++.leave-choice b { font-size: 20px; font-weight: 900; }
++.leave-choice span { font-size: 15px; font-weight: 500; }
++.leave-choice.is-fire { background: var(--gold); box-shadow: 0 5px 0 var(--tile-stoke-edge); }
++
++/* Resume ticket on the lobby */
++.resume-ticket { position: absolute; z-index: 8; left: 16px; right: 76px; top: max(10px, calc(var(--safe-top) + 4px)); height: 46px; padding: 0 12px 0 8px; border-radius: 12px; background: var(--cream); color: var(--ink); box-shadow: 0 4px 0 var(--paper-edge); display: flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 14px; }
++.resume-ticket b { flex: 1; text-align: left; font-size: 16px; font-weight: 900; }
++.resume-faces { display: flex; }
++.resume-faces img { width: 30px; margin-right: -12px; }
++.resume-faces img:last-child { margin-right: 0; }
++
++/* Supply cards fly into the camper's hands */
++.loot-fly { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
++@keyframes lootFly { 0% { opacity: 0; transform: translate(130px, -330px) scale(0.4); } 25%, 45% { opacity: 1; transform: translate(calc(130px + var(--sx)), -300px) rotate(var(--r)) scale(1.25); } 92% { opacity: 1; transform: translate(0, 0) rotate(0) scale(0.6); } 100% { opacity: 0; transform: translate(0, 6px) scale(0.3); } }
++.loot-fly span { position: absolute; left: 12px; bottom: 14px; width: 44px; height: 58px; border-radius: 8px; border: 3px solid var(--cream); font-size: 22px; font-weight: 900; line-height: 52px; text-align: center; color: var(--ink); --sx: -58px; --r: -10deg; animation: lootFly 1.15s 0.55s cubic-bezier(.5,0,.4,1) both; }
++.loot-fly .is-burn { background: #F0633F; }
++.loot-fly .is-reverse { background: #6FBF95; --sx: 0px; --r: 2deg; animation-delay: 0.67s; }
++.loot-fly .is-dig { background: #7CC4DC; --sx: 58px; --r: 12deg; animation-delay: 0.79s; }
++@keyframes lootPlus { 0% { opacity: 0; transform: scale(0.3); } 25%, 70% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-20px); } }
++.loot-fly b { position: absolute; left: 14px; top: -22px; padding: 1px 9px; border-radius: 8px; background: var(--cream); color: var(--ink); font-size: 18px; animation: lootPlus 1.1s 1.75s both; }
++.app-frame.is-landscape .loot-fly span { width: 32px; height: 42px; line-height: 36px; font-size: 16px; left: 6px; }
++@media (prefers-reduced-motion: reduce) { .loot-fly { display: none; } }
++
++/* Room for the last row's paper edge */
++.paper-target-grid { padding-bottom: 8px; }
++
++.tent-zzz { position: absolute; z-index: 12; pointer-events: none; color: var(--cream); font-weight: 900; line-height: 1; }
++@keyframes zzz { 0% { opacity: 0; transform: translate(-6px, 14px) scale(0.6); } 40%, 70% { opacity: 1; } 100% { opacity: 0; transform: translate(10px, -16px) scale(1.15); } }
++.tent-zzz span { position: absolute; opacity: 0; animation: zzz 3s 2.2s ease-out infinite; }
++.tent-zzz span:nth-child(2) { left: 0.6em; top: -0.7em; animation-delay: 2.7s; }
++.tent-zzz span:nth-child(3) { left: 1.3em; top: -1.4em; animation-delay: 3.2s; }
++.resume-ticket { min-width: 0; }
+diff --git a/src/utils/levelPaper.js b/src/utils/levelPaper.js
+index 36a082b..2ee4d34 100644
+--- a/src/utils/levelPaper.js
++++ b/src/utils/levelPaper.js
+@@ -13,3 +13,4 @@ export const CHALLENGE_PAPER = {
+   sheetA: '#2A1B18',
+   sheetB: '#F0633F',
+ };
++export const CLOSING_PAPER = { bg: '#1B4A5C', edge: '#0A2029', star: '#1B4A5C', sheetA: '#1B4A5C', sheetB: '#FFB638' };
+diff --git a/src/utils/pacing.js b/src/utils/pacing.js
+new file mode 100644
+index 0000000..e305328
+--- /dev/null
++++ b/src/utils/pacing.js
+@@ -0,0 +1,24 @@
++/**
++ * How fast the fire grows. Each level lasts whole rounds, so nobody is skipped:
++ * two rounds or more (at least 6 questions) for 2-6 players, one round for 7-9.
++ * 2P 6 · 3P 6 · 4P 8 · 5P 10 · 6P 12 · 7P 7 · 8P 8 · 9P 9
++ */
++export function questionsPerLevel(playerCount) {
++  const n = Math.max(1, playerCount);
++  const rounds = n <= 6 ? Math.max(2, Math.ceil(6 / n)) : 1;
++  return rounds * n;
++}
++
++export function warmthToLevel(warmth, playerCount) {
++  return Math.min(4, 1 + Math.floor(warmth / questionsPerLevel(playerCount)));
++}
++
++/** Add warmth, but never leave a level before everyone has answered once in it. */
++export function addWarmth({ warmth, gain, playerCount, answersInLevel }) {
++  const level = warmthToLevel(warmth, playerCount);
++  const next = warmth + gain;
++  if (warmthToLevel(next, playerCount) > level && answersInLevel < playerCount) {
++    return level * questionsPerLevel(playerCount) - 1;
++  }
++  return next;
++}
