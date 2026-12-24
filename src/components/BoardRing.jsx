@@ -8,7 +8,7 @@ import {
   getPortraitBoardPoint,
 } from '../utils/layoutMath';
 import { TILE_STYLES } from '../utils/tileStyles';
-import { DIE_FACES } from '../utils/dice';
+import { DIE_FACES, DIE_FLAT } from '../utils/dice';
 import DiceThrow from './DiceThrow';
 import CampfireFlame, { CampfireGlow } from './CampfireFlame';
 import { TileGlyph } from './TileGlyph';
@@ -217,6 +217,21 @@ export default function BoardRing({
   // 你話事: the four tiles ahead
   const stepsTo = (pos) => (pos - (activePlayer?.position || 0) + tiles.length) % tiles.length;
   const isPick = (pos) => choosing && stepsTo(pos) >= 1 && stepsTo(pos) <= 4;
+  // The result pops up over the die, wherever it stopped (below it when there is no room above);
+  // 你話事 speaks from the middle so it never hides a tile you could pick
+  const dieEnd = roll?.path?.frames.at(-1).p;
+  const dieY = dieEnd ? dieEnd[1] * s * DIE_FLAT : 0;
+  const labelAbove = dieY > 190 * s;
+  const rollLabelAt =
+    dieEnd && rolled !== 'pick'
+      ? {
+          left: isLandscape
+            ? `clamp(104px, ${dieEnd[0] * s}px, ${metrics.x(408) - 104}px)`
+            : `clamp(118px, ${dieEnd[0] * s}px, calc(100% - 118px))`,
+          top: labelAbove ? dieY - metrics.sz(66) : dieY + metrics.sz(24),
+          '--up': labelAbove ? '-100%' : '0%',
+        }
+      : { left: metrics.x(isLandscape ? 208 : 195), top: metrics.y(isLandscape ? 226 : 470) };
   const showRollLabel = Boolean(roll?.landed) && showDie && (choosing || (!hoppingPlayerId && landedTileIndex < 0 && activePlayer && rolled !== 'pick'));
 
   const stokeDisabled = busy || Boolean(finale) || (activeLevel >= 4 && !canClose);
@@ -503,7 +518,7 @@ export default function BoardRing({
           key={`${roll.id}-${choosing}`}
           className="board-roll-label"
           role="status"
-          style={{ left: metrics.x(isLandscape ? 236 : 195), top: metrics.y(isLandscape ? 268 : 526) - Math.max(40, metrics.sz(isLandscape ? 50 : 58)) * 0.95 }}
+          style={rollLabelAt}
         >
           {rolled === 'pick' ? (
             <>

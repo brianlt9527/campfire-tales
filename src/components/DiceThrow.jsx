@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { uiText } from '../data/packs';
 import { soundEngine } from '../engine/soundEngine';
-import { throwPower } from '../utils/dice';
+import { DIE_FLAT } from '../utils/dice';
 import { FACE_NORMALS, apply, multiply, planThrow, restingPose, rotation } from '../utils/dicePhysics';
 
 const pips = (list, fill = '#2A1B18', r = 8) =>
@@ -46,7 +46,7 @@ const FACES = [
 const SEATS = ['', 'rotateX(90deg)', 'rotateY(90deg)', 'rotateY(-90deg)', 'rotateX(-90deg)', 'rotateY(180deg)'];
 // We look down at the table from 57 degrees, so the top face is the one you read
 const LOOK = 57;
-const FLAT = Math.sin((LOOK * Math.PI) / 180); // ground depth on screen
+const FLAT = DIE_FLAT; // ground depth on screen
 const TALL = Math.cos((LOOK * Math.PI) / 180); // height on screen
 const LIGHT = [-0.33, 0.24, 0.91];
 const CORNERS = [-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].map((z) => [x, y, z])));
@@ -125,29 +125,33 @@ export default function DiceThrow({ lang, metrics, isLandscape, isCssRotated, ro
     grabRef.current.style.top = `${o.y - half * TALL}px`;
   }, [rollId, isLandscape, metrics, s, half, rest, draw]);
 
+  // The table is the whole screen; in landscape it is the board side, up to the question card
+  const table = useCallback(() => {
+    const box = camRef.current.offsetParent;
+    return { w: isLandscape ? Math.min(box.clientWidth, metrics.x(408)) : box.clientWidth, h: box.clientHeight };
+  }, [isLandscape, metrics]);
+
   // App asks here for a throw from wherever the die is right now; the physics picks the face
   useEffect(() => {
     const ref = planRef;
     ref.current = (vx, vy) => {
       const o = live.current;
       cancelAnimationFrame(o.raf);
-      const to = isLandscape ? [272 + clamp(vx * 12, -10, 10), 282] : [clamp(195 + vx * 60, 165, 228), 544];
+      const { w, h } = table();
       return planThrow({
         half: half / s,
         rest,
         from: { x: o.x / s, y: o.y / s / FLAT, z: o.z / s, m: o.m },
-        to: { x: metrics.x(to[0]) / s, y: metrics.y(to[1]) / s / FLAT },
-        area: isLandscape
-          ? { x0: metrics.x(120) / s, x1: metrics.x(300) / s, y0: metrics.y(215) / s / FLAT, y1: metrics.y(305) / s / FLAT }
-          : { x0: metrics.x(105) / s, x1: metrics.x(285) / s, y0: metrics.y(390) / s / FLAT, y1: metrics.y(690) / s / FLAT },
-        power: throwPower(vx, vy),
+        // The die bounces off the edges of the screen; at the top it stays fully in view
+        walls: { x0: 0, x1: w / s, y0: (size * TALL) / FLAT / s, y1: h / s / FLAT },
+        hand: { vx: vx * 1000, vy: (vy * 1000) / FLAT },
         spin: o.w,
       });
     };
     return () => {
       ref.current = null;
     };
-  }, [planRef, isLandscape, metrics, s, half, rest]);
+  }, [planRef, table, s, size, half, rest]);
 
   // Play the planned throw in real time
   useEffect(() => {
@@ -235,8 +239,9 @@ export default function DiceThrow({ lang, metrics, isLandscape, isCssRotated, ro
     const p = o.trail[o.trail.length - 1];
     o.trail = [...o.trail.slice(-5), q];
     if (Math.hypot(q[0] - p[0], q[1] - p[1]) > 16) soundEngine.haptic(6);
-    o.tx = clamp(o.tx + q[0] - p[0], metrics.x(34), metrics.x(isLandscape ? 400 : 356));
-    o.ty = clamp(o.ty + q[1] - p[1], metrics.y(isLandscape ? 80 : 220), metrics.y(isLandscape ? 360 : 822));
+    const { w, h } = table();
+    o.tx = clamp(o.tx + q[0] - p[0], size * 0.6, w - size * 0.6);
+    o.ty = clamp(o.ty + q[1] - p[1], size * 1.6, h - size * 0.4);
   };
 
   const handleUp = (e) => {
@@ -257,7 +262,7 @@ export default function DiceThrow({ lang, metrics, isLandscape, isCssRotated, ro
       o.thrown = false;
       return;
     }
-    onThrow({ vx: 0, vy: -0.6 });
+    onThrow({ vx: 0, vy: 0 });
   };
 
   return (

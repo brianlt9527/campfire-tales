@@ -5,11 +5,15 @@ import CampfireFlame from './CampfireFlame';
 import LevelMark from './LevelMark';
 import { CHALLENGE_PAPER, CLOSING_PAPER, LEVEL_PAPER } from '../utils/levelPaper';
 
-/** Largest / smallest question size; the card picks the biggest one that fits. */
+/**
+ * Reading sizes. The Chinese stays small enough to take in at a glance (about 9 characters a line)
+ * and the English follows it at 63%; both shrink together only when a long card needs the room.
+ */
 const FIT = {
-  portrait: { max: 42, min: 18 },
-  landscape: { max: 32, min: 16 },
+  portrait: { max: 32, min: 18, enMin: 13 },
+  landscape: { max: 27, min: 15, enMin: 12 },
 };
+const EN_RATIO = 0.63;
 
 /**
  * Paper-Cut Stacked Question Card (PLAN.md §4.3, §5 & prototype.html)
@@ -36,6 +40,7 @@ export default function CardStage({
 }) {
   const scrollRef = useRef(null);
   const questionRef = useRef(null);
+  const enRef = useRef(null);
   const [canScrollMore, setCanScrollMore] = useState(false);
 
   const checkScrollOverflow = useCallback(() => {
@@ -70,13 +75,16 @@ export default function CardStage({
     const q = questionRef.current;
     if (!el || !q) return undefined;
     const fit = () => {
-      const { max, min } = FIT[isLandscape ? 'landscape' : 'portrait'];
-      const top = lang === 'en' ? max - 8 : max;
-      let size = top;
-      q.style.fontSize = `${size}px`;
+      const { max, min, enMin } = FIT[isLandscape ? 'landscape' : 'portrait'];
+      let size = lang === 'en' ? max - 4 : max;
+      const apply = () => {
+        q.style.fontSize = `${size}px`;
+        if (enRef.current) enRef.current.style.fontSize = `${Math.max(enMin, Math.round(size * EN_RATIO * 2) / 2)}px`;
+      };
+      apply();
       while (size > min && (el.scrollHeight > el.clientHeight || q.scrollWidth > q.clientWidth)) {
         size -= 1;
-        q.style.fontSize = `${size}px`;
+        apply();
       }
       checkScrollOverflow();
     };
@@ -152,15 +160,6 @@ export default function CardStage({
   const showDigEn = lang === 'both' && Boolean(digDeeperPrompt?.en) && !isLandscape;
 
   const primaryText = isEnglishOnly ? activeCard.en || activeCard.zh : activeCard.zh;
-  const enSubSize = isLandscape
-    ? hasDig || (activeCard.en?.length || 0) > 110
-      ? 12.5
-      : 13.5
-    : hasDig
-      ? 13
-      : (activeCard.en?.length || 0) > 110
-        ? 13.5
-        : 15.5;
 
   // Fine text header caption (no row of pills, no #id, no pack name, no "2人專屬" per PLAN.md §4.3)
   const challengeTag = isChallenge
@@ -225,9 +224,9 @@ export default function CardStage({
 
                   {showEnglishSub && (
                     <p
+                      ref={enRef}
                       className="paper-card-en"
                       lang="en"
-                      style={{ fontSize: `${enSubSize}px` }}
                     >
                       {activeCard.en}
                     </p>

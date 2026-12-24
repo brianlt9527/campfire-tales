@@ -11,7 +11,5 @@ export function rollFaceIndex() {
   return buf[0] % n;
 }
 
-/** 0 (a tap) to 1 (a hard fling). Velocity is in base px per ms. */
-export function throwPower(vx, vy) {
-  return Math.min(1, Math.hypot(vx, vy) / 1.8);
-}
+/** We look down at the table from 57 degrees: how much its depth is squeezed on screen. */
+export const DIE_FLAT = Math.sin((57 * Math.PI) / 180);

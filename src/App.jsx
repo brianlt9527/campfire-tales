@@ -1031,7 +1031,7 @@ export default function App() {
 
     // The simulated throw decides the face, like a real die
     const vx = Number.isFinite(gesture?.vx) ? gesture.vx : 0;
-    const vy = Number.isFinite(gesture?.vy) ? gesture.vy : -0.6;
+    const vy = Number.isFinite(gesture?.vy) ? gesture.vy : 0;
     const instant = prefersReducedMotion();
     const path = dicePlanRef.current?.(vx, vy) || null;
     const face = path ? path.face : rollFaceIndex();
@@ -1048,7 +1048,11 @@ export default function App() {
 
     if (result === 'pick') {
       if (instant) setChoosing(true);
-      else after(ms + 150, () => setChoosing(true));
+      else {
+        // Clear the die away first, it may be lying on one of the tiles
+        after(ms + 450, () => setRoll((r) => r && { ...r, stowed: true }));
+        after(ms + 650, () => setChoosing(true));
+      }
     } else if (result === 'all') {
       if (instant) startEveryone(true);
       else {

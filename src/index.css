@@ -2463,8 +2463,9 @@ button:disabled {
 .paper-board-layer.is-card-open .board-icon-tile { outline-color: transparent !important; transition: outline-color 0.01s 0.45s; }
 
 /* The question fills the card (size is picked in CardStage) */
-.paper-card-question { text-wrap: wrap; line-height: 1.34; overflow-wrap: break-word; }
-.paper-card-stack .paper-card-body { gap: 14px; }
+.paper-card-question { text-wrap: pretty; line-height: 1.4; overflow-wrap: break-word; }
+.paper-card-stack .paper-card-body { gap: 16px; }
+.paper-card-stack .paper-card-en { font-weight: 600; line-height: 1.36; }
 /* Closing: the panel goes back into the moon */
 @keyframes moonPanelOut { to { transform: scale(0.05); } }
 .moon-ask-panel.is-closing { animation: moonPanelOut 0.18s ease-in forwards; pointer-events: none; }
@@ -2556,8 +2557,8 @@ button:disabled {
 .dice-cube svg { position: absolute; inset: 0; width: 100%; height: 100%; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
 .dice-grab { position: absolute; z-index: 61; transform: translate(-50%, -50%) !important; border-radius: 24px; pointer-events: auto; touch-action: none; cursor: grab; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .dice-grab[hidden] { display: none; }
-@keyframes rollLabel { from { transform: translate(-50%, -100%) scale(0.3); } 70% { transform: translate(-50%, -100%) scale(1.08); } }
-.board-roll-label { position: absolute; z-index: 66; transform: translate(-50%, -100%); transform-origin: 50% 100%; padding: 9px 20px; border-radius: 12px; background: var(--cream); color: var(--ink); font-size: 24px; font-weight: 900; line-height: 1.3; text-align: center; white-space: nowrap; box-shadow: 0 5px 0 var(--paper-edge); animation: rollLabel 0.3s; pointer-events: none; }
+@keyframes rollLabel { from { transform: translate(-50%, var(--up, -100%)) scale(0.3); } 70% { transform: translate(-50%, var(--up, -100%)) scale(1.08); } }
+.board-roll-label { position: absolute; z-index: 66; transform: translate(-50%, var(--up, -100%)); transform-origin: 50% 100%; padding: 9px 20px; border-radius: 12px; background: var(--cream); color: var(--ink); font-size: 24px; font-weight: 900; line-height: 1.3; text-align: center; white-space: nowrap; box-shadow: 0 5px 0 var(--paper-edge); animation: rollLabel 0.3s; pointer-events: none; }
 .board-roll-label small { display: block; font-size: 15px; font-weight: 700; }
 .app-frame.is-landscape .board-roll-label { padding: 6px 14px; font-size: 19px; }
 .app-frame.is-landscape .board-roll-label small { font-size: 13px; }
