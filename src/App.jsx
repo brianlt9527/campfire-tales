@@ -18,6 +18,7 @@ import {
   getStageMetrics,
 } from './utils/layoutMath';
 import { addWarmth, questionsPerLevel, warmthToLevel } from './utils/pacing';
+import { DIE_FACES, rollFaceIndex } from './utils/dice';
 import { CLOSING_CARDS } from './data/closing';
 import { clearSavedGame, loadSavedGame, storeSavedGame } from './engine/savedGame';
 import AmbientSky from './components/AmbientSky';
@@ -120,8 +121,10 @@ export default function App() {
   const [lootFx, setLootFx] = useState(0);
   const [undoStack, setUndoStack] = useState([]);
 
-  const [diceValue, setDiceValue] = useState(1);
-  const [showDie, setShowDie] = useState(false);
+  const [roll, setRoll] = useState(null); // null | { id, face, path, landed, stowed }
+  const dicePlanRef = useRef(null); // DiceThrow: (vx, vy) => a simulated throw and the face it lands on
+  const [choosing, setChoosing] = useState(false); // 你話事: waiting for a tile
+  const [everyone, setEveryone] = useState(false); // 齊齊答: the whole table answers this card
   const [landedTileIndex, setLandedTileIndex] = useState(-1);
   const [isRolling, setIsRolling] = useState(false);
   const [hoppingPlayerId, setHoppingPlayerId] = useState(null);
@@ -493,14 +496,15 @@ export default function App() {
       setLevelStart(0);
       setFinale(null);
       setLootFx(0);
+      setEveryone(false);
       setUndoStack([]);
       setTurnRolled(false);
       setShowBoardCardView(false);
       setIsRolling(false);
-      setShowDie(false);
+      setRoll(null);
+      setChoosing(false);
       setLandedTileIndex(-1);
       setHoppingPlayerId(null);
-      setDiceValue(1);
       setSessionDrawnIds([]);
       setSessionChallengeIds([]);
       setLastPack(null);
@@ -637,7 +641,8 @@ export default function App() {
     setEnteringPlay(false);
     setBusy(false);
     setIsRolling(false);
-    setShowDie(false);
+    setRoll(null);
+    setChoosing(false);
     setLandedTileIndex(-1);
     setHoppingPlayerId(null);
     setTurnRolled(false);
@@ -655,6 +660,7 @@ export default function App() {
     setLevelStart(0);
     setFinale(null);
     setLootFx(0);
+    setEveryone(false);
     setOpenSheet(null);
     setSavedGame(loadSavedGame());
     setUndoStack([]);
@@ -675,6 +681,10 @@ export default function App() {
     setAnswered(g.answered);
     setLevelStart(g.levelStart);
     setFinale(g.finale);
+    setEveryone(Boolean(g.everyone));
+    setRoll(null);
+    setChoosing(false);
+    setIsRolling(false);
     setSessionDrawnIds(g.sessionDrawnIds);
     setSessionChallengeIds(g.sessionChallengeIds);
     setLastPack(g.lastPack);
@@ -718,13 +728,13 @@ export default function App() {
     if (!isPlaying || busy || enteringPlay || (answered === 0 && !activeCard)) return;
     storeSavedGame({
       gameMode, progressionMode, selectedPacks, selectedLevels, players, boardTiles,
-      currentPlayerIndex, warmthPoints, answered, levelStart, finale, sessionDrawnIds,
+      currentPlayerIndex, warmthPoints, answered, levelStart, finale, everyone, sessionDrawnIds,
       sessionChallengeIds, lastPack, activeCard, cardKind, specialNote, digDeeperPrompt,
       reversedToPlayerId, previousResponderId, turnRolled, showBoardCardView,
     });
   }, [
     isPlaying, busy, enteringPlay, gameMode, progressionMode, selectedPacks, selectedLevels, players,
-    boardTiles, currentPlayerIndex, warmthPoints, answered, levelStart, finale, sessionDrawnIds,
+    boardTiles, currentPlayerIndex, warmthPoints, answered, levelStart, finale, everyone, sessionDrawnIds,
     sessionChallengeIds, lastPack, activeCard, cardKind, specialNote, digDeeperPrompt,
     reversedToPlayerId, previousResponderId, turnRolled, showBoardCardView,
   ]);
@@ -766,7 +776,8 @@ export default function App() {
     }
     setBusy(false);
     setIsRolling(false);
-    setShowDie(false);
+    setRoll(null);
+    setChoosing(false);
     setLandedTileIndex(-1);
     setHoppingPlayerId(null);
     setCardMotion('idle');
@@ -871,7 +882,7 @@ export default function App() {
   };
 
   // === Board Mode: Throw Die (0.85s) -> Hop (0.3s/step) -> Land Pop (0.8s) -> Rise Card (0.75s) ===
-  const resolveLandedTile = (pIndex, finalPos, instant = false) => {
+  const resolveLandedTile = (pIndex, finalPos, instant = false, forEveryone = false) => {
     const tile = boardTiles[finalPos];
     const landedPlayer = players[pIndex];
     const currLv = isProgressive ? warmthToLevel(warmthPoints, players.length) : activeLevelFilter;
@@ -885,7 +896,9 @@ export default function App() {
       : { fx: Math.round((tx - 195) * metrics.scale), fy: Math.round((ty - 470) * metrics.scale) };
     setRiseOrigin(origin);
 
-    if (tile.type === 'challenge') {
+    if (forEveryone) {
+      pullTopicCard(currLv, null, false);
+    } else if (tile.type === 'challenge') {
       pullChallengeCard(false);
     } else if (tile.type === 'loot') {
       setPlayers((prev) =>
@@ -964,7 +977,49 @@ export default function App() {
     }
   };
 
-  const handleRollDice = () => {
+  // Walk the current camper `steps` tiles, name the tile, then bring up its card
+  const walkSteps = (steps, wait) => {
+    const pIndex = currentPlayerIndex;
+    const pId = players[pIndex].id;
+    const startPos = players[pIndex].position;
+    const finalPos = (startPos + steps) % boardTiles.length;
+    const moveTo = (position) =>
+      setPlayers((prev) => prev.map((p, idx) => (idx === pIndex ? { ...p, position } : p)));
+
+    if (prefersReducedMotion()) {
+      moveTo(finalPos);
+      setIsRolling(false);
+      resolveLandedTile(pIndex, finalPos, true);
+      return;
+    }
+
+    for (let step = 1; step <= steps; step++) {
+      after(wait + (step - 1) * 300, () => {
+        soundEngine.playHop();
+        setHoppingPlayerId(pId);
+        moveTo((startPos + step) % boardTiles.length);
+      });
+    }
+    const arrived = wait + (steps - 1) * 300 + 260;
+    after(arrived, () => {
+      setHoppingPlayerId(null);
+      setLandedTileIndex(finalPos);
+    });
+    after(arrived + 790, () => {
+      setLandedTileIndex(-1);
+      setIsRolling(false);
+      resolveLandedTile(pIndex, finalPos, false);
+    });
+  };
+
+  // 齊齊答: nobody moves; one card at the usual depth, answered by the whole table
+  const startEveryone = (instant) => {
+    setEveryone(true);
+    setIsRolling(false);
+    resolveLandedTile(currentPlayerIndex, currentPlayer.position, instant, true);
+  };
+
+  const handleRollDice = (gesture) => {
     if (busy || isRolling || turnRolled || gameMode !== 'board') return;
     clearAllTimers();
     setToast(null);
@@ -974,51 +1029,41 @@ export default function App() {
       return;
     }
 
-    const steps = 1 + Math.floor(Math.random() * 4);
-    const pIndex = currentPlayerIndex;
-    const pId = players[pIndex].id;
-    const startPos = players[pIndex].position;
-    const finalPos = (startPos + steps) % boardTiles.length;
+    // The simulated throw decides the face, like a real die
+    const vx = Number.isFinite(gesture?.vx) ? gesture.vx : 0;
+    const vy = Number.isFinite(gesture?.vy) ? gesture.vy : -0.6;
+    const instant = prefersReducedMotion();
+    const path = dicePlanRef.current?.(vx, vy) || null;
+    const face = path ? path.face : rollFaceIndex();
+    const result = DIE_FACES[face];
+    const ms = instant || !path ? 1 : path.ms;
 
-    setDiceValue(steps);
-    soundEngine.playDiceRoll();
-
-    if (prefersReducedMotion()) {
-      setPlayers((prev) =>
-        prev.map((p, idx) => (idx === pIndex ? { ...p, position: finalPos } : p))
-      );
-      resolveLandedTile(pIndex, finalPos, true);
-      return;
-    }
-
+    if (!path || instant) soundEngine.playDiceRoll();
+    else soundEngine._ensureCtx();
     setBusy(true);
     setIsRolling(true);
-    setShowDie(true);
     setLandedTileIndex(-1);
+    setRoll({ id: Date.now(), face, path, landed: instant });
+    if (!instant) after(ms, () => setRoll((r) => r && { ...r, landed: true }));
 
-    for (let step = 1; step <= steps; step++) {
-      after(900 + step * 300, () => {
-        const nextPos = (startPos + step) % boardTiles.length;
-        soundEngine.playHop();
-        setHoppingPlayerId(pId);
-        setPlayers((prev) =>
-          prev.map((p, idx) => (idx === pIndex ? { ...p, position: nextPos } : p))
-        );
-      });
+    if (result === 'pick') {
+      if (instant) setChoosing(true);
+      else after(ms + 150, () => setChoosing(true));
+    } else if (result === 'all') {
+      if (instant) startEveryone(true);
+      else {
+        after(ms + 1250, () => setRoll((r) => r && { ...r, stowed: true }));
+        after(ms + 1500, () => startEveryone(false));
+      }
+    } else {
+      walkSteps(result, ms + 600);
     }
+  };
 
-    // Pop landed tile name (~0.8s pause before card rises)
-    after(900 + steps * 300 + 260, () => {
-      setHoppingPlayerId(null);
-      setShowDie(false);
-      setLandedTileIndex(finalPos);
-    });
-
-    after(900 + steps * 300 + 1050, () => {
-      setLandedTileIndex(-1);
-      setIsRolling(false);
-      resolveLandedTile(pIndex, finalPos, false);
-    });
+  const handlePickTile = (steps) => {
+    if (!choosing) return;
+    setChoosing(false);
+    walkSteps(steps, 60);
   };
 
   // === Per-Player Hand Spend Helper ===
@@ -1045,6 +1090,7 @@ export default function App() {
     answered,
     levelStart,
     finale,
+    everyone,
     players: players.map((p) => ({ ...p, hand: { ...p.hand } })),
     turnRolled,
     showBoardCardView,
@@ -1160,6 +1206,10 @@ export default function App() {
   };
 
   const clearCard = () => {
+    setIsRolling(false);
+    setRoll(null);
+    setChoosing(false);
+    setEveryone(false);
     setActiveCard(null);
     setSpecialNote(null);
     setDigDeeperPrompt(null);
@@ -1189,7 +1239,8 @@ export default function App() {
   };
 
   const handleStartFinale = () => {
-    if (busy || finale) return;
+    if ((busy && !choosing) || finale) return;
+    setBusy(false);
     clearAllTimers();
     setOpenSheet(null);
     setToast(null);
@@ -1228,6 +1279,8 @@ export default function App() {
       setUndoStack((prev) => [...prev.slice(-4), snap]);
       setAnswered(answered + 1);
       setLootFx(0);
+      setEveryone(false);
+      setRoll(null);
       if (finale) {
         finishClosingTurn();
         return;
@@ -1319,6 +1372,7 @@ export default function App() {
     setAnswered(snap.answered);
     setLevelStart(snap.levelStart);
     setFinale(snap.finale);
+    setEveryone(Boolean(snap.everyone));
     setLootFx(0);
     setActiveCard(snap.activeCard);
     setCardKind(snap.cardKind);
@@ -1332,7 +1386,8 @@ export default function App() {
     setShowBoardCardView(snap.showBoardCardView);
     setLandedTileIndex(snap.landedTileIndex);
     setIsRolling(false);
-    setShowDie(false);
+    setRoll(null);
+    setChoosing(false);
     setHoppingPlayerId(null);
 
     soundEngine.playCardFlip();
@@ -1388,6 +1443,7 @@ export default function App() {
   };
 
   const resolvedSpecialNote = useMemo(() => {
+    if (everyone) return uiText(lang, '齊齊答，人人輪流答', 'Everyone answers');
     if (!specialNote) return null;
     if (typeof specialNote === 'string') return specialNote;
     if (specialNote.kind === 'loot') {
@@ -1400,7 +1456,7 @@ export default function App() {
       );
     }
     return uiText(lang, specialNote.zh, specialNote.en);
-  }, [specialNote, players, lang]);
+  }, [everyone, specialNote, players, lang]);
 
   const resolvedDigDeeper = useMemo(() => {
     if (!digDeeperPrompt) return null;
@@ -1574,8 +1630,11 @@ export default function App() {
             isProgressive={isProgressiveBoard}
             hoppingPlayerId={hoppingPlayerId}
             landedTileIndex={landedTileIndex}
-            showDie={showDie}
-            dieValue={diceValue}
+            roll={roll}
+            dicePlanRef={dicePlanRef}
+            choosing={choosing}
+            onPickTile={handlePickTile}
+            isCssRotated={isCssRotated}
             entering={enteringPlay}
             busy={busy}
             isLandscape={isLandscape}
@@ -1611,7 +1670,7 @@ export default function App() {
               lang={lang}
               players={players}
               responderId={activeResponderId}
-              available={Boolean(activeCard) && cardKind === 'topic' && (gameMode === 'cards' || showBoardCardView)}
+              available={Boolean(activeCard) && cardKind === 'topic' && !everyone && (gameMode === 'cards' || showBoardCardView)}
               used={Boolean(resolvedDigDeeper)}
               unlimited={unlimitedActions}
               busy={busy}
@@ -1648,7 +1707,7 @@ export default function App() {
               unlimitedActions={unlimitedActions}
               busy={busy}
               onBurn={handleBurnCard}
-              onReverse={handleReverseCard}
+              onReverse={everyone ? null : handleReverseCard}
             />
             )}
 
@@ -1682,7 +1741,7 @@ export default function App() {
                 disabled={busy || !activeCard}
                 onClick={handleNextTurn}
               >
-                {uiText(
+                {everyone ? uiText(lang, '大家答完', 'All done') : uiText(
                   lang,
                   `${activeResponder?.name || ''}答完`,
                   `${activeResponder?.name || ''} Done`
@@ -1710,7 +1769,7 @@ export default function App() {
               lang={lang}
               players={players}
               responderId={activeResponderId}
-              available={Boolean(activeCard) && cardKind === 'topic'}
+              available={Boolean(activeCard) && cardKind === 'topic' && !everyone}
               used={Boolean(resolvedDigDeeper)}
               unlimited={unlimitedActions}
               busy={busy}
@@ -1766,7 +1825,7 @@ export default function App() {
                 busy={busy}
                 compact
                 onBurn={handleBurnCard}
-                onReverse={handleReverseCard}
+                onReverse={everyone ? null : handleReverseCard}
               />
               )}
 
@@ -1790,7 +1849,7 @@ export default function App() {
                   disabled={busy || !activeCard}
                   onClick={handleNextTurn}
                 >
-                  {uiText(
+                  {everyone ? uiText(lang, '大家答完', 'All done') : uiText(
                     lang,
                     `${activeResponder?.name || ''}答完`,
                     `${activeResponder?.name || ''} Done`

@@ -263,6 +263,13 @@ class CampfireSoundEngine {
     this.playTone(520, 0.14, 'sine', 0.07, 0.045);
   }
 
+  /** One wooden knock of the die on the table; strength 0-1. */
+  playKnock(strength = 0.5) {
+    this.haptic(Math.round(6 + 16 * strength));
+    this.playTone(210 - 60 * strength, 0.05, 'triangle', 0.03 + 0.08 * strength, 0);
+    this.playTone(620, 0.018, 'square', 0.008 + 0.012 * strength, 0);
+  }
+
   playDiceRoll() {
     this.haptic([10, 35, 12, 35, 18]);
     const notes = [240, 310, 270, 360, 420];

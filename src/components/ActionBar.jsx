@@ -40,7 +40,7 @@ export function ResponderActionsRow({
 
   return (
     <div
-      className={`responder-actions-row ${compact ? 'is-compact' : ''}`}
+      className={`responder-actions-row ${compact ? 'is-compact' : ''} ${onReverse ? '' : 'is-solo'}`}
       role="group"
       aria-label={uiText(lang, '答題功能卡', 'Responder action cards')}
     >
@@ -55,16 +55,18 @@ export function ResponderActionsRow({
         <span className="responder-action-sub">{passSub}</span>
       </button>
 
-      <button
-        id="action-reverse-btn"
-        type="button"
-        className={`responder-action-btn is-reverse ${revUnavailable ? 'is-unavailable' : ''}`}
-        disabled={revDisabled}
-        onClick={onReverse}
-      >
-        <span className="responder-action-title">{uiText(lang, '反彈', 'Bounce')}</span>
-        <span className="responder-action-sub">{revSub}</span>
-      </button>
+      {onReverse && (
+        <button
+          id="action-reverse-btn"
+          type="button"
+          className={`responder-action-btn is-reverse ${revUnavailable ? 'is-unavailable' : ''}`}
+          disabled={revDisabled}
+          onClick={onReverse}
+        >
+          <span className="responder-action-title">{uiText(lang, '反彈', 'Bounce')}</span>
+          <span className="responder-action-sub">{revSub}</span>
+        </button>
+      )}
     </div>
   );
 }

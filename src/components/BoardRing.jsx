@@ -8,6 +8,8 @@ import {
   getPortraitBoardPoint,
 } from '../utils/layoutMath';
 import { TILE_STYLES } from '../utils/tileStyles';
+import { DIE_FACES } from '../utils/dice';
+import DiceThrow from './DiceThrow';
 import CampfireFlame, { CampfireGlow } from './CampfireFlame';
 import { TileGlyph } from './TileGlyph';
 
@@ -41,8 +43,11 @@ export default function BoardRing({
   isProgressive,
   hoppingPlayerId,
   landedTileIndex,
-  showDie,
-  dieValue,
+  roll = null,
+  dicePlanRef,
+  choosing = false,
+  onPickTile,
+  isCssRotated = false,
   entering,
   busy,
   isLandscape,
@@ -205,10 +210,14 @@ export default function BoardRing({
     };
   }
 
-  // Die coordinates
-  const dieBox = isLandscape
-    ? { left: metrics.x(182), top: metrics.y(286), size: metrics.sz(52) }
-    : { left: metrics.x(165), top: metrics.y(504), size: metrics.sz(60) };
+  // The die waits for a throw until this turn has a card
+  const showDie = !finale && !hasActiveCard && !cardOpen;
+  const dockBottom = `max(16px, calc(var(--safe-bottom) + ${Math.round(metrics.oy + 18 * s)}px))`;
+  const rolled = roll ? DIE_FACES[roll.face] : null;
+  // 你話事: the four tiles ahead
+  const stepsTo = (pos) => (pos - (activePlayer?.position || 0) + tiles.length) % tiles.length;
+  const isPick = (pos) => choosing && stepsTo(pos) >= 1 && stepsTo(pos) <= 4;
+  const showRollLabel = Boolean(roll?.landed) && showDie && (choosing || (!hoppingPlayerId && landedTileIndex < 0 && activePlayer && rolled !== 'pick'));
 
   const stokeDisabled = busy || Boolean(finale) || (activeLevel >= 4 && !canClose);
   const stokeLabel =
@@ -348,7 +357,7 @@ export default function BoardRing({
       <div
         role="img"
         aria-label={uiText(lang, '營地', 'Camp')}
-        className="board-camp-tent"
+        className={`board-camp-tent ${isPick(0) ? 'is-pick' : ''}`}
         style={{
           left: metrics.x(campBox.left),
           top: metrics.y(campBox.top),
@@ -400,7 +409,7 @@ export default function BoardRing({
         return (
           <div
             key={tileIndex}
-            className="board-icon-tile"
+            className={`board-icon-tile ${isPick(tileIndex) ? 'is-pick' : ''}`}
             aria-label={tileLabel}
             style={{
               left: metrics.x(bx - tileBaseW / 2),
@@ -411,7 +420,7 @@ export default function BoardRing({
               color: meta.fg,
               boxShadow: `0 ${Math.max(3, Math.round(5 * s))}px 0 ${meta.edge}`,
               '--i': tileIndex,
-              outline: isCurrentTile && !finale ? '4px solid #FFFFFF' : '0px solid transparent',
+              outline: isPick(tileIndex) ? '4px solid #FFF1D6' : isCurrentTile && !finale ? '4px solid #FFFFFF' : '0px solid transparent',
               animation: entering
                 ? `pop 0.42s ${(0.18 + tileIndex * 0.045).toFixed(2)}s cubic-bezier(.3,.8,.4,1) both`
                 : 'none',
@@ -443,7 +452,7 @@ export default function BoardRing({
             src={item.mascot.image}
             alt={item.player.name}
             className="board-pawn-img"
-            style={{ animation: item.imgAnim }}
+            style={{ animation: isPick(item.player.position) ? 'pickPulse 1s ease-in-out infinite' : item.imgAnim }}
           />
         </div>
       ))}
@@ -469,21 +478,64 @@ export default function BoardRing({
         </div>
       )}
 
-      {/* Thrown Paper-Cut Die */}
-      {showDie && (
+      {/* 你話事: the next four tiles light up, tap one to walk there */}
+      {choosing &&
+        [1, 2, 3, 4].map((n) => {
+          const pos = ((activePlayer?.position || 0) + n) % tiles.length;
+          const [px, py] = isLandscape ? getLandscapeBoardPoint(pos) : getPortraitBoardPoint(pos);
+          const w = Math.max(46, metrics.sz(isLandscape ? 50 : 62));
+          return (
+            <button
+              key={n}
+              type="button"
+              className="board-pick-ring"
+              style={{ left: metrics.x(px) - w / 2, top: metrics.y(py) - w / 2, width: w, height: w }}
+              aria-label={uiText(lang, `行 ${n} 步，${tiles[pos].labelZh}`, `Walk ${n}: ${tiles[pos].labelEn}`)}
+              onClick={() => onPickTile(n)}
+            >
+              <b>{n}</b>
+            </button>
+          );
+        })}
+
+      {showRollLabel && (
         <div
-          aria-label={uiText(lang, `骰仔 ${dieValue} 點`, `Dice rolled ${dieValue}`)}
-          className="board-die-cube"
-          style={{
-            left: dieBox.left,
-            top: dieBox.top,
-            width: dieBox.size,
-            height: dieBox.size,
-            fontSize: `${Math.max(24, Math.round((isLandscape ? 30 : 36) * s))}px`,
-          }}
+          key={`${roll.id}-${choosing}`}
+          className="board-roll-label"
+          role="status"
+          style={{ left: metrics.x(isLandscape ? 236 : 195), top: metrics.y(isLandscape ? 268 : 526) - Math.max(40, metrics.sz(isLandscape ? 50 : 58)) * 0.95 }}
         >
-          {dieValue}
+          {rolled === 'pick' ? (
+            <>
+              {uiText(lang, '你話事', 'Your call')}
+              <small>{uiText(lang, '撳邊格，就行去邊格', 'Tap the tile you want')}</small>
+            </>
+          ) : rolled === 'all' ? (
+            <>
+              {uiText(lang, '齊齊答', 'Everyone answers')}
+              <small>{uiText(lang, '即刻出題，人人都要答', 'One question for the whole table')}</small>
+            </>
+          ) : (
+            uiText(lang, `行 ${rolled} 步`, `Walk ${rolled}`)
+          )}
         </div>
+      )}
+
+      {showDie && (
+        <DiceThrow
+          key={isLandscape ? 'l' : 'p'}
+          lang={lang}
+          metrics={metrics}
+          isLandscape={isLandscape}
+          isCssRotated={isCssRotated}
+          roll={roll}
+          planRef={dicePlanRef}
+          stowed={landedTileIndex >= 0 || Boolean(roll?.stowed)}
+          disabled={busy}
+          entering={entering}
+          trayBottom={dockBottom}
+          onThrow={onRoll}
+        />
       )}
 
       {/* Portrait Bottom Turn & Roll Bar (Landscape uses right-hand column dock!) */}
@@ -520,7 +572,7 @@ export default function BoardRing({
           style={{
             left: 16,
             right: 16,
-            bottom: `max(16px, calc(var(--safe-bottom) + ${Math.round(metrics.oy + 18 * s)}px))`,
+            bottom: dockBottom,
             animation: entering ? 'inUp 0.45s 0.85s cubic-bezier(.2,.9,.3,1.2) both' : 'none',
           }}
         >
@@ -557,7 +609,7 @@ export default function BoardRing({
               {uiText(lang, '睇返張卡', 'View Card')}
             </button>
           ) : (
-            <button
+            finale && <button
               id="roll-dice-btn"
               type="button"
               className="board-primary-btn"
@@ -569,7 +621,7 @@ export default function BoardRing({
               onClick={onRoll}
               disabled={busy}
             >
-              {finale ? uiText(lang, '最後一題', 'Last one') : uiText(lang, '擲骰', 'Roll')}
+              {uiText(lang, '最後一題', 'Last one')}
             </button>
           )}
         </div>
