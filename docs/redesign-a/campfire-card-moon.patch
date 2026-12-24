@@ -1,0 +1,787 @@
+diff --git a/src/App.jsx b/src/App.jsx
+index 0fab2ff..ef88cde 100644
+--- a/src/App.jsx
++++ b/src/App.jsx
+@@ -22,8 +22,9 @@ import SetupScreen from './components/SetupScreen';
+ import SettingsSheet from './components/SettingsSheet';
+ import PlayersSheet from './components/PlayersSheet';
+ import BoardRing from './components/BoardRing';
++import MoonAsk from './components/MoonAsk';
+ import CardStage from './components/CardStage';
+-import { OthersDigRow, ResponderActionsRow } from './components/ActionBar';
++import { ResponderActionsRow } from './components/ActionBar';
+ import CustomCardModal from './components/CustomCardModal';
+ import { BackArrowIcon, CloseIcon, SettingsIcon, UndoIcon } from './components/TileGlyph';
+ 
+@@ -257,18 +258,10 @@ export default function App() {
+   );
+ 
+   const activeLevel = useMemo(() => {
+-    if (screen === 'play' && activeCard?.level && (showBoardCardView || gameMode === 'cards' || isLandscape)) {
+-      return activeCard.level;
+-    }
+     if (isProgressive) return warmthToLevel(warmthPoints);
+     if (selectedLevels.length >= 4) return 2;
+     return selectedLevels[0] || 1;
+   }, [
+-    screen,
+-    activeCard,
+-    showBoardCardView,
+-    gameMode,
+-    isLandscape,
+     isProgressive,
+     warmthPoints,
+     selectedLevels,
+@@ -777,7 +770,7 @@ export default function App() {
+       : getPortraitBoardPoint(finalPos);
+     const origin = isLandscape
+       ? { fx: Math.round((tx - 632) * metrics.scale), fy: Math.round((ty - 195) * metrics.scale) }
+-      : { fx: Math.round((tx - 195) * metrics.scale), fy: Math.round((ty - 368) * metrics.scale) };
++      : { fx: Math.round((tx - 195) * metrics.scale), fy: Math.round((ty - 470) * metrics.scale) };
+     setRiseOrigin(origin);
+ 
+     if (tile.type === 'challenge') {
+@@ -1163,7 +1156,8 @@ export default function App() {
+ 
+   const isPortraitCardView =
+     screen === 'play' && !isLandscape && (gameMode === 'cards' || showBoardCardView);
+-  const showMoon = screen === 'setup' || (!isLandscape && !isPortraitCardView);
++  const sheetVars = { '--gy': `${metrics.sz(384 - 470)}px` };
++  const showMoon = screen === 'setup';
+ 
+   const handleSelectLang = (nextLang) => {
+     soundEngine.playHop();
+@@ -1203,6 +1197,7 @@ export default function App() {
+     return {
+       ...digDeeperPrompt,
+       askerName: asker?.name || digDeeperPrompt.askerName,
++      askerMascotId: asker?.mascotId,
+     };
+   }, [digDeeperPrompt, players]);
+ 
+@@ -1371,31 +1366,33 @@ export default function App() {
+             isLandscape={isLandscape}
+             metrics={metrics}
+             lang={lang}
+-            turnRolled={turnRolled}
++            turnRolled={turnRolled && cardMotion !== 'rise' && cardMotion !== 'fly'}
+             hasActiveCard={Boolean(activeCard)}
+             onManualStoke={handleManualStoke}
+             onRoll={handleRollDice}
+             onViewCard={() => setShowBoardCardView(true)}
+-            dimmed={!isLandscape && showBoardCardView}
++            cardOpen={!isLandscape && showBoardCardView}
+           />
+         )}
+ 
+-        {/* === SCREEN 2B: PORTRAIT CARD VIEW (Board Card Reveal OR Pure Cards Mode) === */}
+-        {isPortraitCardView && (
+-          <main className="paper-card-screen">
+-            <OthersDigRow
++        {screen === 'play' && !isLandscape && (
++          <MoonAsk
+               lang={lang}
+               players={players}
+-              activeResponderId={activeResponderId}
+-              cardKind={cardKind}
+-              hasCard={Boolean(activeCard)}
+-              hasDigDeeper={Boolean(resolvedDigDeeper)}
+-              digAskerId={resolvedDigDeeper?.askerId || null}
+-              unlimitedActions={unlimitedActions}
++              responderId={activeResponderId}
++              available={Boolean(activeCard) && cardKind !== 'challenge' && (gameMode === 'cards' || showBoardCardView)}
++              used={Boolean(resolvedDigDeeper)}
++              unlimited={unlimitedActions}
+               busy={busy}
+-              entering={enteringPlay && gameMode === 'cards'}
+-              onDigByPlayer={handleDigByPlayer}
++              
++              onAsk={handleDigByPlayer}
+             />
++        )}
++
++        {/* === SCREEN 2B: PORTRAIT CARD VIEW (Board Card Reveal OR Pure Cards Mode) === */}
++        {isPortraitCardView && (
++          <main className="paper-card-screen is-floating" style={sheetVars}>
++            
+ 
+             <CardStage
+               lang={lang}
+@@ -1408,7 +1405,6 @@ export default function App() {
+               bounceCount={bounceCount}
+               isBouncing={leaping}
+               riseOrigin={riseOrigin}
+-              levelLabel={uiText(lang, levelMeta.shortZh, levelMeta.shortEn)}
+               isLandscape={false}
+               onCardBackClick={handleRollDice}
+             />
+@@ -1476,19 +1472,16 @@ export default function App() {
+                 : undefined
+             }
+           >
+-            <OthersDigRow
++            <MoonAsk
+               lang={lang}
+               players={players}
+-              activeResponderId={activeResponderId}
+-              cardKind={cardKind}
+-              hasCard={Boolean(activeCard)}
+-              hasDigDeeper={Boolean(resolvedDigDeeper)}
+-              digAskerId={resolvedDigDeeper?.askerId || null}
+-              unlimitedActions={unlimitedActions}
++              responderId={activeResponderId}
++              available={Boolean(activeCard) && cardKind !== 'challenge' && true}
++              used={Boolean(resolvedDigDeeper)}
++              unlimited={unlimitedActions}
+               busy={busy}
+-              entering={enteringPlay && gameMode === 'cards'}
+-              isLandscape
+-              onDigByPlayer={handleDigByPlayer}
++              compact
++              onAsk={handleDigByPlayer}
+             />
+ 
+             <CardStage
+@@ -1502,7 +1495,6 @@ export default function App() {
+               bounceCount={bounceCount}
+               isBouncing={leaping}
+               riseOrigin={riseOrigin}
+-              levelLabel={uiText(lang, levelMeta.shortZh, levelMeta.shortEn)}
+               currentPlayerName={currentPlayer?.name || ''}
+               isLandscape
+               onCardBackClick={handleRollDice}
+diff --git a/src/components/ActionBar.jsx b/src/components/ActionBar.jsx
+index 8b6f143..98c34b0 100644
+--- a/src/components/ActionBar.jsx
++++ b/src/components/ActionBar.jsx
+@@ -1,120 +1,6 @@
+ import React from 'react';
+-import { getMascotById } from '../data/mascots';
+ import { uiText } from '../data/packs';
+ 
+-/**
+- * Top Row above Question Card: "Others" Dig Deeper Row (PLAN.md §4.3 & §4.6)
+- * - Displays all players EXCEPT the active responder
+- * - Clicking a player's animal spends 1 of THEIR dig cards (max 1 dig per card)
+- * - In Pure Cards mode: unlimited (hides numeric badge), still max 1 dig per card
+- * - Disabled & dimmed on Challenge cards or once Dig Deeper has been used
+- */
+-export function OthersDigRow({
+-  lang,
+-  players,
+-  activeResponderId,
+-  cardKind,
+-  hasCard,
+-  hasDigDeeper,
+-  digAskerId,
+-  unlimitedActions,
+-  busy,
+-  entering = false,
+-  isLandscape = false,
+-  onDigByPlayer,
+-}) {
+-  const others = players.filter((p) => p.id !== activeResponderId);
+-  const isTwoRowPortrait = !isLandscape && others.length >= 7;
+-  const isTwoRowLandscape = isLandscape && others.length >= 6;
+-  const isTwoRow = isTwoRowPortrait || isTwoRowLandscape;
+-  const isCrowded = !isTwoRowLandscape && others.length >= 4;
+-  const isChallenge = cardKind === 'challenge';
+-  const rowDisabledAll = !hasCard || isChallenge || hasDigDeeper;
+-
+-  // Sizing: every dig button stays >= 44x44px on 360x640 AND 667x375; wrap to 2 neat rows when crowded!
+-  const avatarW = isLandscape
+-    ? isTwoRowLandscape
+-      ? 36
+-      : others.length >= 4
+-        ? 40
+-        : 44
+-    : isTwoRowPortrait
+-      ? 40
+-      : isCrowded
+-        ? 44
+-        : 56;
+-
+-  const avatarGap = isLandscape ? (others.length >= 4 ? 4 : 6) : isCrowded ? 6 : 8;
+-
+-  return (
+-    <div
+-      className={`others-dig-row ${isCrowded ? 'is-stacked' : 'is-inline'} ${
+-        isLandscape ? 'is-landscape' : ''
+-      } ${isTwoRowLandscape ? 'is-landscape-two-row' : ''} ${
+-        rowDisabledAll ? 'is-row-muted' : ''
+-      }`}
+-      role="group"
+-      aria-label={uiText(lang, '其他人追問', 'Others dig deeper')}
+-    >
+-      <div className="others-dig-prompt">
+-        <span>{uiText(lang, '其他人想追問？', 'Dig deeper?')}</span>
+-        <b className="others-dig-cta">
+-          {uiText(lang, '撳自己公仔', 'Tap your camper')}
+-        </b>
+-      </div>
+-
+-      <div
+-        className={`others-dig-list ${isTwoRow ? 'is-two-row' : ''} ${
+-          isTwoRowLandscape ? 'is-landscape-grid' : ''
+-        }`}
+-        style={isTwoRow ? undefined : { gap: `${avatarGap}px` }}
+-      >
+-        {others.map((p, idx) => {
+-          const mascot = getMascotById(p.mascotId);
+-          const count = p.hand?.dig ?? 0;
+-          const isOut = !unlimitedActions && count <= 0;
+-          const isUnavailable = rowDisabledAll || isOut;
+-          const disabled = busy || isUnavailable;
+-          const isHoppingAsker = hasDigDeeper && digAskerId === p.id;
+-
+-          return (
+-            <button
+-              key={p.id}
+-              type="button"
+-              className={`other-dig-btn ${isUnavailable ? 'is-muted' : ''}`}
+-              disabled={disabled}
+-              onClick={() => onDigByPlayer(p.id)}
+-              aria-label={uiText(lang, `${p.name}追問`, `${p.name} dig deeper`)}
+-              style={{
+-                minWidth: Math.max(44, avatarW),
+-                minHeight: Math.max(44, isTwoRow ? 44 : avatarW + 4),
+-                animation: entering
+-                  ? `pop 0.45s ${(0.18 + idx * 0.06).toFixed(2)}s cubic-bezier(.3,.8,.4,1) both`
+-                  : 'none',
+-              }}
+-            >
+-              <img
+-                src={mascot.image}
+-                alt=""
+-                className="other-dig-img"
+-                style={{
+-                  width: `${avatarW}px`,
+-                  animation: isHoppingAsker ? 'hopA 0.5s ease-out' : 'none',
+-                }}
+-              />
+-              {!unlimitedActions && (
+-                <span className="other-dig-badge" aria-hidden="true">
+-                  {count}
+-                </span>
+-              )}
+-            </button>
+-          );
+-        })}
+-      </div>
+-    </div>
+-  );
+-}
+-
+ /**
+  * Responder's Two Action Cards: "燒咗佢" (Red #F0633F) & "反彈" (Green #6FBF95)
+  * (PLAN.md §4.3 & §4.6 — uses active responder's own hand)
+diff --git a/src/components/BoardRing.jsx b/src/components/BoardRing.jsx
+index ed00380..3e7477d 100644
+--- a/src/components/BoardRing.jsx
++++ b/src/components/BoardRing.jsx
+@@ -53,7 +53,7 @@ export default function BoardRing({
+   onManualStoke,
+   onRoll,
+   onViewCard,
+-  dimmed = false,
++  cardOpen = false,
+ }) {
+   const s = metrics.scale;
+   const activePlayer = players[currentPlayerIndex] || players[0];
+@@ -204,7 +204,7 @@ export default function BoardRing({
+ 
+   return (
+     <section
+-      className={`paper-board-layer ${dimmed ? 'is-dimmed' : ''}`}
++      className={`paper-board-layer ${cardOpen ? 'is-card-open' : ''}`}
+       aria-label={uiText(lang, '營火棋盤', 'Campfire board')}
+     >
+       {/* Flat Paper-Cut Oval Ground + Dashed Track */}
+@@ -470,7 +470,7 @@ export default function BoardRing({
+       )}
+ 
+       {/* Portrait Bottom Turn & Roll Bar (Landscape uses right-hand column dock!) */}
+-      {!isLandscape && (
++      {!isLandscape && !cardOpen && (
+         <div
+           className="board-portrait-dock"
+           style={{
+diff --git a/src/components/CardStage.jsx b/src/components/CardStage.jsx
+index 5eb6069..7d21a86 100644
+--- a/src/components/CardStage.jsx
++++ b/src/components/CardStage.jsx
+@@ -1,43 +1,14 @@
+-import React, { useCallback, useEffect, useRef, useState } from 'react';
++import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+ import { uiText } from '../data/packs';
++import { getMascotById } from '../data/mascots';
+ import CampfireFlame from './CampfireFlame';
++import LevelMark, { CHALLENGE_PAPER, LEVEL_PAPER } from './LevelMark';
+ 
+-/**
+- * Compute crisp adaptive question font size so even the longest 58-char Chinese
+- * + 150-char English card + unfolded Dig Deeper fits cleanly on 375x667 (PLAN.md §4.3).
+- */
+-function getAdaptiveQuestionSize({ textLen, hasDig, isLandscape, isEnglishOnly }) {
+-  if (isEnglishOnly) {
+-    if (isLandscape) {
+-      if (hasDig) return textLen > 105 ? 16 : 18;
+-      return textLen > 110 ? 19 : textLen > 75 ? 21 : 24;
+-    }
+-    if (hasDig) return textLen > 110 ? 18 : textLen > 75 ? 20 : 23;
+-    return textLen > 120 ? 21 : textLen > 85 ? 24 : 27;
+-  }
+-
+-  // Chinese primary font size (min 22px in portrait per PLAN.md §4.3)
+-  if (isLandscape) {
+-    if (hasDig) {
+-      if (textLen > 44) return 18;
+-      if (textLen > 30) return 20;
+-      return 22;
+-    }
+-    if (textLen > 48) return 20;
+-    if (textLen > 34) return 22;
+-    return 25;
+-  }
+-
+-  if (hasDig) {
+-    if (textLen > 42) return 22;
+-    if (textLen > 28) return 24;
+-    return 27;
+-  }
+-  if (textLen > 48) return 22;
+-  if (textLen > 36) return 25;
+-  if (textLen > 24) return 28;
+-  return 33;
+-}
++/** Largest / smallest question size; the card picks the biggest one that fits. */
++const FIT = {
++  portrait: { max: 42, min: 18 },
++  landscape: { max: 32, min: 16 },
++};
+ 
+ /**
+  * Paper-Cut Stacked Question Card (PLAN.md §4.3, §5 & prototype.html)
+@@ -58,12 +29,12 @@ export default function CardStage({
+   bounceCount = 0,
+   isBouncing = false,
+   riseOrigin = { fx: 0, fy: 0 },
+-  levelLabel = '',
+   currentPlayerName = '',
+   isLandscape = false,
+   onCardBackClick,
+ }) {
+   const scrollRef = useRef(null);
++  const questionRef = useRef(null);
+   const [canScrollMore, setCanScrollMore] = useState(false);
+ 
+   const checkScrollOverflow = useCallback(() => {
+@@ -92,6 +63,36 @@ export default function CardStage({
+     };
+   }, [activeCard?.id, digDeeperPrompt?.zh, lang, isLandscape, checkScrollOverflow]);
+ 
++  // Fill the card: use the largest question size that still fits without scrolling
++  useLayoutEffect(() => {
++    const el = scrollRef.current;
++    const q = questionRef.current;
++    if (!el || !q) return undefined;
++    const fit = () => {
++      const { max, min } = FIT[isLandscape ? 'landscape' : 'portrait'];
++      const top = lang === 'en' ? max - 8 : max;
++      let size = top;
++      q.style.fontSize = `${size}px`;
++      while (size > min && (el.scrollHeight > el.clientHeight || q.scrollWidth > q.clientWidth)) {
++        size -= 1;
++        q.style.fontSize = `${size}px`;
++      }
++      checkScrollOverflow();
++    };
++    fit();
++    let ro;
++    if (typeof ResizeObserver !== 'undefined') {
++      ro = new ResizeObserver(fit);
++      ro.observe(el);
++    }
++    let live = true;
++    document.fonts?.ready.then(() => live && fit());
++    return () => {
++      live = false;
++      if (ro) ro.disconnect();
++    };
++  }, [activeCard?.id, activeCard?.zh, digDeeperPrompt?.zh, lang, isLandscape, checkScrollOverflow]);
++
+   // Paper-cut Card Back (Landscape Board mode before rolling dice — PLAN.md §4.4)
+   if (!activeCard) {
+     return (
+@@ -149,35 +150,27 @@ export default function CardStage({
+   const showDigEn = lang === 'both' && Boolean(digDeeperPrompt?.en) && !isLandscape;
+ 
+   const primaryText = isEnglishOnly ? activeCard.en || activeCard.zh : activeCard.zh;
+-  const qSize = getAdaptiveQuestionSize({
+-    textLen: primaryText.length,
+-    hasDig,
+-    isLandscape,
+-    isEnglishOnly,
+-  });
+-
+   const enSubSize = isLandscape
+     ? hasDig || (activeCard.en?.length || 0) > 110
+       ? 12.5
+       : 13.5
+-    : hasDig || (activeCard.en?.length || 0) > 110
+-      ? 13.5
+-      : 15.5;
++    : hasDig
++      ? 13
++      : (activeCard.en?.length || 0) > 110
++        ? 13.5
++        : 15.5;
+ 
+   // Fine text header caption (no row of pills, no #id, no pack name, no "2人專屬" per PLAN.md §4.3)
+   const challengeTag = isChallenge
+     ? uiText(lang, activeCard.tagZh || '小挑戰', activeCard.tagEn || 'Challenge')
+     : null;
+   const customTag = activeCard.isCustom ? uiText(lang, '自訂話題', 'Custom') : null;
+-  const topMeta = challengeTag || specialNote || customTag || (isLandscape ? levelLabel : null);
++  const paper = isChallenge ? CHALLENGE_PAPER : LEVEL_PAPER[activeCard.level] || LEVEL_PAPER[1];
++  const markNote = specialNote || customTag;
+   const bottomNote =
+-    challengeTag && specialNote
+-      ? specialNote
+-      : isChallenge && (activeCard.tipZh || activeCard.tipEn)
++    isChallenge && (activeCard.tipZh || activeCard.tipEn)
+         ? uiText(lang, activeCard.tipZh, activeCard.tipEn)
+-        : !challengeTag && specialNote && customTag
+-          ? customTag
+-          : null;
++        : null;
+ 
+   return (
+     <div className="paper-card-slot">
+@@ -195,8 +188,8 @@ export default function CardStage({
+           className="paper-card-bounce-wrap"
+           style={{ animation: bncAnim }}
+         >
+-          <div aria-hidden="true" className="paper-card-layer is-red" />
+-          <div aria-hidden="true" className="paper-card-layer is-orange" />
++          <div aria-hidden="true" className="paper-card-layer is-red" style={{ background: paper.sheetA }} />
++          <div aria-hidden="true" className="paper-card-layer is-orange" style={{ background: paper.sheetB }} />
+           {motion === 'burn' && (
+             <div
+               aria-hidden="true"
+@@ -210,6 +203,7 @@ export default function CardStage({
+             style={{ animation: burnAnim }}
+             aria-live="polite"
+           >
++            <LevelMark lang={lang} level={activeCard.level || 1} challengeTag={challengeTag} note={markNote} compact={isLandscape} />
+             <div className="paper-card-scroll-wrap">
+               <div
+                 ref={scrollRef}
+@@ -217,12 +211,10 @@ export default function CardStage({
+                 onScroll={checkScrollOverflow}
+               >
+                 <div className="paper-card-body">
+-                  {topMeta && <p className="paper-card-meta-top">{topMeta}</p>}
+-
+                   <h2
++                    ref={questionRef}
+                     id="card-question-text"
+                     className="paper-card-question"
+-                    style={{ fontSize: `${qSize}px` }}
+                   >
+                     {primaryText}
+                   </h2>
+@@ -248,19 +240,22 @@ export default function CardStage({
+ 
+             {digDeeperPrompt && (
+               <div key={`dig-${digDeeperPrompt.zh}`} className="paper-dig-fold">
+-                <span className="paper-dig-asker">
+-                  {uiText(
+-                    lang,
+-                    `${digDeeperPrompt.askerName}追問`,
+-                    `${digDeeperPrompt.askerName} asks`
++                <img className="paper-dig-face" src={getMascotById(digDeeperPrompt.askerMascotId).image} alt="" />
++                <div>
++                  <span className="paper-dig-asker">
++                    {uiText(
++                      lang,
++                      `${digDeeperPrompt.askerName}追問`,
++                      `${digDeeperPrompt.askerName} asks`
++                    )}
++                  </span>
++                  <p className="paper-dig-text">
++                    {lang === 'en' ? digDeeperPrompt.en : digDeeperPrompt.zh}
++                  </p>
++                  {showDigEn && (
++                    <p className="paper-dig-en">{digDeeperPrompt.en}</p>
+                   )}
+-                </span>
+-                <p className="paper-dig-text">
+-                  {lang === 'en' ? digDeeperPrompt.en : digDeeperPrompt.zh}
+-                </p>
+-                {showDigEn && (
+-                  <p className="paper-dig-en">{digDeeperPrompt.en}</p>
+-                )}
++                </div>
+               </div>
+             )}
+           </article>
+diff --git a/src/components/LevelMark.jsx b/src/components/LevelMark.jsx
+new file mode 100644
+index 0000000..29bc45d
+--- /dev/null
++++ b/src/components/LevelMark.jsx
+@@ -0,0 +1,108 @@
++import React from 'react';
++import { getLevelMeta, uiText } from '../data/packs';
++
++// Per-level paper colours: badge ground, badge edge, star, and the card's two backing sheets
++export const LEVEL_PAPER = {
++  1: { bg: '#FFB638', edge: '#B5741A', star: '#B8560F', sheetA: '#E8792F', sheetB: '#FFB638' },
++  2: { bg: '#F0633F', edge: '#9C3322', star: '#C93A22', sheetA: '#D9432B', sheetB: '#F59A2E' },
++  3: { bg: '#2F86B0', edge: '#1D5674', star: '#1F6F98', sheetA: '#1F6F98', sheetB: '#7CC4DC' },
++  4: { bg: '#1F7A62', edge: '#104638', star: '#17694F', sheetA: '#1F7A62', sheetB: '#7FE0B5' },
++};
++export const CHALLENGE_PAPER = { bg: '#2A1B18', edge: '#0F0908', star: '#2A1B18', sheetA: '#2A1B18', sheetB: '#F0633F' };
++
++const STAR = 'M10 1.6l2.5 5.3 5.8.8-4.2 4.1 1 5.8L10 14.8l-5.1 2.8 1-5.8L1.700 7.700l5.800-.8z';
++
++function Scene({ level }) {
++  if (level === 1) {
++    return (
++      <>
++        <path d="M8 48h48" stroke="#6B3524" strokeWidth="4" strokeLinecap="round" />
++        <path d="M32 15L13 47h38z" fill="#D9432B" />
++        <path d="M32 15l-9 32h18z" fill="#FFF1D6" />
++        <path d="M32 26l-5 21h10z" fill="#2A1B18" />
++        <path d="M28 10l4 6 4-6" stroke="#6B3524" strokeWidth="3.500" strokeLinecap="round" strokeLinejoin="round" fill="none" />
++      </>
++    );
++  }
++  if (level === 2) {
++    return (
++      <>
++        <path d="M13 53L48 14" stroke="#5A2C1C" strokeWidth="4" strokeLinecap="round" />
++        <g transform="rotate(42 36 27)">
++          <rect x="26" y="9" width="20" height="16" rx="6" fill="#FFF6E6" />
++          <path d="M26 15v-1a6 6 0 0 1 6-6h8a6 6 0 0 1 6 6v1q-5 4-10 0t-10 0z" fill="#C98146" />
++          <rect x="26" y="28" width="20" height="16" rx="6" fill="#FFF6E6" />
++          <path d="M26 35v-1a6 6 0 0 1 6-6h8a6 6 0 0 1 6 6v1q-5 4-10 0t-10 0z" fill="#E0A86A" />
++        </g>
++        <path d="M45 57c-6 0-9-4-9-9 0-4 3-6 4-9 2 1 3 2 3 4 2-3 2-5 2-8 5 4 9 8 9 13s-3 9-9 9z" fill="#FFD25E" />
++      </>
++    );
++  }
++  if (level === 3) {
++    return (
++      <>
++        <path d="M14 53l36-7M50 53l-36-7" stroke="#5A2C1C" strokeWidth="6" strokeLinecap="round" />
++        <path d="M32 7c3 11 16 16 16 28 0 9-7 14-16 14s-16-5-16-14c0-9 8-12 9-21 4 2 6 5 6 9 3-5 3-10 1-16z" fill="#FF8A2E" />
++        <path d="M32 45l-8.500-8.300a5.300 5.300 0 0 1 8.500-6 5.300 5.300 0 0 1 8.500 6z" fill="#FFF1D6" />
++      </>
++    );
++  }
++  return (
++    <>
++      <path d="M6 40Q18 22 32 33T59 24" stroke="#7FE0B5" strokeWidth="7" strokeLinecap="round" fill="none" />
++      <path d="M8 51Q22 36 35 45T57 38" stroke="#4FB891" strokeWidth="5" strokeLinecap="round" fill="none" />
++      <path d="M33 7l4.600 9.300 10.300 1.500-7.400 7.200 1.700 10.200L33 30.400l-9.200 4.800 1.700-10.200-7.400-7.200 10.300-1.500z" fill="#FFE08A" stroke="#104638" strokeWidth="2.500" strokeLinejoin="round" />
++      <circle cx="13" cy="19" r="2.400" fill="#FFF1D6" />
++      <circle cx="52" cy="14" r="2" fill="#FFF1D6" />
++    </>
++  );
++}
++
++export function LevelBadge({ level, challenge = false, size = 48 }) {
++  const c = challenge ? CHALLENGE_PAPER : LEVEL_PAPER[level];
++  return (
++    <svg aria-hidden="true" viewBox="0 0 64 70" width={size} height={(size * 70) / 64} style={{ display: 'block', flexShrink: 0 }}>
++      <circle cx="32" cy="37" r="31" fill={c.edge} />
++      <circle cx="32" cy="32" r="31" fill={c.bg} />
++      {challenge ? (
++        <>
++          <path d="M22 13v39" stroke="#C98F45" strokeWidth="5" strokeLinecap="round" />
++          <path d="M25 14h26l-8 9.500 8 9.500H25z" fill="#F0633F" />
++        </>
++      ) : (
++        <Scene level={level} />
++      )}
++    </svg>
++  );
++}
++
++export function LevelStars({ level, size = 17 }) {
++  const c = LEVEL_PAPER[level];
++  return (
++    <span style={{ display: 'inline-flex', gap: 2 }}>
++      {[1, 2, 3, 4].map((n) => (
++        <svg key={n} aria-hidden="true" viewBox="0 0 20 19" width={size} height={size * 0.95}>
++          <path d={STAR} fill={n <= level ? c.star : '#EFC98A'} stroke={n <= level ? c.star : '#EFC98A'} strokeWidth="1.600" strokeLinejoin="round" />
++        </svg>
++      ))}
++    </span>
++  );
++}
++
++export default function LevelMark({ lang, level, challengeTag, note, compact }) {
++  const meta = level ? getLevelMeta(level) : null;
++  return (
++    <div className={`level-mark ${compact ? 'is-compact' : ''}`}>
++      <LevelBadge level={level} challenge={Boolean(challengeTag)} size={compact ? 34 : 50} />
++      <div className="level-mark-text">
++        <b>{challengeTag || uiText(lang, meta.shortZh, meta.shortEn)}</b>
++        {!challengeTag && (
++          <span role="img" aria-label={uiText(lang, `深度 ${level}，最深 4`, `Depth ${level} of 4`)}>
++            <LevelStars level={level} size={compact ? 14 : 18} />
++          </span>
++        )}
++      </div>
++      {note && <span className="level-mark-note">{note}</span>}
++    </div>
++  );
++}
+diff --git a/src/components/MoonAsk.jsx b/src/components/MoonAsk.jsx
+new file mode 100644
+index 0000000..6eea146
+--- /dev/null
++++ b/src/components/MoonAsk.jsx
+@@ -0,0 +1,64 @@
++import React, { useEffect, useState } from 'react';
++import { getMascotById } from '../data/mascots';
++import { uiText } from '../data/packs';
++
++/** The moon IS the "追問" button: tap it, the other campers pop out, tap yourself to ask. */
++export default function MoonAsk({ lang, players, responderId, available, used, unlimited, busy, compact = false, onAsk }) {
++  const [open, setOpen] = useState(false);
++  const [closing, setClosing] = useState(false);
++  // Timer, not animationend: with reduced motion the animation never runs
++  useEffect(() => {
++    if (!closing) return undefined;
++    const t = setTimeout(() => setClosing(false), 180);
++    return () => clearTimeout(t);
++  }, [closing]);
++  const others = players.filter((p) => p.id !== responderId);
++  const canAsk = available && !used && (unlimited || others.some((p) => p.hand.dig > 0));
++  const show = open && canAsk && !busy;
++  const close = () => {
++    setOpen(false);
++    setClosing(true);
++  };
++  const cols = others.length <= 4 ? others.length : Math.ceil(others.length / 2);
++  const label = used ? uiText(lang, '已追問', 'Asked') : uiText(lang, '追問', 'Ask');
++
++  return (
++    <div className={`moon-ask ${compact ? 'is-compact' : ''}`}>
++      {show && <button type="button" className="moon-ask-scrim" aria-label={uiText(lang, '收埋追問', 'Close')} onClick={close} />}
++      <button
++        type="button"
++        id="moon-ask-btn"
++        className={`moon-ask-btn ${canAsk ? 'is-ready' : ''} ${used ? 'is-used' : ''}`}
++        disabled={!canAsk || busy}
++        aria-expanded={show}
++        aria-label={uiText(lang, '追問：揀邊個想問', 'Dig deeper: pick who asks')}
++        onClick={() => (open ? close() : (setClosing(false), setOpen(true)))}
++      >
++        <svg aria-hidden="true" viewBox="0 0 124 124">
++          <circle cx="62" cy="62" r="60" fill="#FFF1D6" opacity="0.1" />
++          <circle cx="62" cy="62" r="44" fill="#FFF1D6" opacity={canAsk ? 0.26 : 0.1} />
++          <path d="M74 36a28 28 0 1 0 12 40 24 24 0 0 1-12-40z" fill="#FFE4AE" opacity={canAsk ? 1 : 0.55} />
++        </svg>
++        {(canAsk || used) && <span className="moon-ask-label">{label}</span>}
++      </button>
++      {(show || closing) && (
++        <div className={`moon-ask-panel ${show ? '' : 'is-closing'}`} inert={!show} role="group" aria-label={uiText(lang, '邊個想追問？', 'Who is asking?')} style={{ '--cols': cols }}>
++          <b>{uiText(lang, '邊個想追問？', 'Who is asking?')}</b>
++          <div className="moon-ask-grid">
++            {others.map((p, i) => {
++              const out = !unlimited && p.hand.dig <= 0;
++              return (
++                <button key={p.id} type="button" className="moon-ask-camper" disabled={out} aria-label={uiText(lang, `${p.name}追問`, `${p.name} asks`)} style={{ animationDelay: `${i * 0.035}s` }}
++                  onClick={() => { close(); onAsk(p.id); }}>
++                  <img src={getMascotById(p.mascotId).image} alt="" />
++                  <span>{p.name}</span>
++                  {!unlimited && <i>{p.hand.dig}</i>}
++                </button>
++              );
++            })}
++          </div>
++        </div>
++      )}
++    </div>
++  );
++}
+diff --git a/src/index.css b/src/index.css
+index 4bf1b68..806b151 100644
+--- a/src/index.css
++++ b/src/index.css
+@@ -2402,3 +2402,70 @@ button:disabled {
+   }
+ }
+ 
++
++/* === Card floats over a board that never moves or fades === */
++.paper-card-screen.is-floating { padding-top: calc(max(18px, var(--safe-top) + 10px) + 190px); z-index: 60; }
++@keyframes fly { 0% { transform: none; } 35% { transform: scale(0.6) rotate(-8deg); } 100% { transform: translate(0, var(--gy, -10px)) scale(0.03) rotate(30deg); } }
++.moon-ask { position: absolute; right: 10px; top: calc(max(18px, var(--safe-top) + 10px) + 38px); z-index: 70; }
++.moon-ask-btn { position: relative; width: 124px; height: 124px; display: block; padding: 0; border-radius: 50%; }
++.moon-ask-btn svg { display: block; width: 100%; height: 100%; }
++.moon-ask-btn.is-ready svg circle:nth-child(2) { transform-origin: 62px 62px; animation: ring 2.4s ease-in-out infinite; }
++.moon-ask-label { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); padding: 4px 13px; border-radius: 8px; background: var(--cream); color: var(--ink); font-size: 16px; font-weight: 900; white-space: nowrap; box-shadow: 0 3px 0 var(--paper-edge); }
++.moon-ask-btn.is-used .moon-ask-label { background: var(--near); color: var(--cream); box-shadow: none; }
++.moon-ask-scrim { position: fixed; inset: 0; width: 100%; height: 100%; }
++@keyframes moonPanel { from { transform: scale(0.3); } }
++@keyframes camperPop { 0% { transform: scale(0.2); } 70% { transform: scale(1.1); } }
++.moon-ask-panel { position: absolute; right: 8px; top: 138px; padding: 14px 14px 12px; border-radius: 18px; background: var(--cream); color: var(--ink); box-shadow: 0 6px 0 var(--paper-edge); transform-origin: calc(100% - 54px) -30px; animation: moonPanel 0.2s cubic-bezier(.2,.8,.3,1.1); }
++.moon-ask-panel::before { content: ''; position: absolute; right: 42px; top: -10px; width: 24px; height: 24px; background: var(--cream); transform: rotate(45deg); border-radius: 4px; }
++.moon-ask-panel > b { position: relative; display: block; margin: 0 2px 8px; font-size: 18px; font-weight: 900; white-space: nowrap; }
++.moon-ask-grid { display: grid; grid-template-columns: repeat(var(--cols), 74px); gap: 8px; }
++.moon-ask-camper { position: relative; padding: 6px 2px 5px; border-radius: 12px; background: var(--paper); font-size: 13px; font-weight: 700; animation: camperPop 0.24s ease-out both; }
++.moon-ask-camper img { display: block; width: 54px; margin: 0 auto 2px; }
++.moon-ask-camper span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.moon-ask-camper i { position: absolute; right: 3px; top: 3px; min-width: 22px; height: 22px; border-radius: 11px; background: var(--dig-accent); color: var(--deep-ink); font-style: normal; font-weight: 900; font-size: 14px; line-height: 22px; }
++.moon-ask-camper:disabled { opacity: 0.4; }
++.moon-ask.is-compact { position: relative; right: auto; top: auto; align-self: flex-end; flex-shrink: 0; height: 46px; margin: 0 2px -2px; }
++.moon-ask.is-compact .moon-ask-btn { width: auto; height: 46px; display: flex; align-items: center; gap: 2px; }
++.moon-ask.is-compact .moon-ask-btn svg { width: 54px; height: 54px; }
++.moon-ask.is-compact .moon-ask-label { position: static; transform: none; }
++.moon-ask.is-compact .moon-ask-panel { top: 52px; right: 0; }
++.moon-ask.is-compact .moon-ask-panel::before { right: 78px; }
++@media (max-height: 700px) and (orientation: portrait) {
++  .paper-card-screen.is-floating { padding-top: calc(max(12px, var(--safe-top) + 6px) + 128px); }
++  .moon-ask { top: calc(max(12px, var(--safe-top) + 6px) + 36px); right: 8px; }
++  .moon-ask-btn { width: 92px; height: 92px; }
++  .moon-ask-label { bottom: -6px; font-size: 14px; }
++  .moon-ask-panel { top: 112px; right: 2px; padding: 12px 10px 10px; }
++  .moon-ask-grid { grid-template-columns: repeat(var(--cols), 72px); }
++}
++.level-mark { display: flex; align-items: center; gap: 10px; flex-shrink: 0; margin: -4px 0 0 -6px; color: var(--ink); }
++.level-mark-text { display: flex; flex-direction: column; gap: 3px; line-height: 1.1; }
++.level-mark-text b { font-size: 17px; font-weight: 900; white-space: nowrap; }
++.level-mark-note { margin-left: auto; max-width: 132px; text-align: right; font-size: 13px; font-weight: 700; line-height: 1.3; color: var(--sub-ink); text-wrap: balance; }
++.level-mark.is-compact { gap: 8px; margin: -4px 0 0 -4px; }
++.level-mark.is-compact .level-mark-text { flex-direction: row; align-items: center; gap: 8px; }
++.level-mark.is-compact b { font-size: 14px; }
++@media (max-height: 700px) and (orientation: portrait) {
++  .level-mark { gap: 8px; margin: -4px 0 0 -4px; }
++  .level-mark > svg { width: 32px; height: 35px; }
++  .level-mark-text { flex-direction: row; align-items: center; gap: 8px; }
++  .level-mark-text b { font-size: 15px; }
++  .level-mark-text span svg { width: 14px; height: 14px; }
++}
++
++/* The active tile's white ring would poke out beside the open card */
++.paper-board-layer.is-card-open .board-icon-tile { outline-color: transparent !important; transition: outline-color 0.01s 0.45s; }
++
++/* The question fills the card (size is picked in CardStage) */
++.paper-card-question { text-wrap: wrap; line-height: 1.34; overflow-wrap: break-word; }
++.paper-card-stack .paper-card-body { gap: 14px; }
++/* Closing: the panel goes back into the moon */
++@keyframes moonPanelOut { to { transform: scale(0.05); } }
++.moon-ask-panel.is-closing { animation: moonPanelOut 0.18s ease-in forwards; pointer-events: none; }
++/* Whoever asked shows up on the follow-up strip */
++.paper-dig-fold { display: flex; align-items: center; gap: 10px; }
++.paper-dig-fold > div { min-width: 0; flex: 1; }
++.paper-dig-face { width: 46px; flex-shrink: 0; align-self: flex-end; margin-bottom: -12px; animation: camperPop 0.32s 0.22s ease-out both; }
++.paper-card-face.is-landscape .paper-dig-face { width: 40px; margin-bottom: -8px; }
++@media (max-height: 700px) and (orientation: portrait) { .paper-dig-face { width: 38px; margin-bottom: -8px; } .paper-card-stack .paper-card-body { gap: 8px; } }
++@media (prefers-reduced-motion: reduce) { .moon-ask-panel.is-closing { display: none; } }
