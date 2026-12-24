@@ -29,6 +29,7 @@ function offlinePrecachePlugin() {
         '/',
         '/index.html',
         '/manifest.webmanifest',
+        '/favicon.svg',
         ...listWebFiles('icons'),
         ...listWebFiles('art'),
         ...listWebFiles('assets'),

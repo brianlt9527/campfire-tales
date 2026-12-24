@@ -21,6 +21,7 @@ import { addWarmth, questionsPerLevel, warmthToLevel } from './utils/pacing';
 import { DIE_FACES, rollFaceIndex } from './utils/dice';
 import { CLOSING_CARDS } from './data/closing';
 import { clearSavedGame, loadSavedGame, storeSavedGame } from './engine/savedGame';
+import { loadPrefs, savePrefs } from './engine/prefs';
 import AmbientSky from './components/AmbientSky';
 import SetupScreen from './components/SetupScreen';
 import SettingsSheet from './components/SettingsSheet';
@@ -65,10 +66,19 @@ function prefersReducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+const SKY_THEME_COLORS = {
+  0: '#1B4A5C',
+  1: '#A8502F',
+  2: '#74382C',
+  3: '#1B4A5C',
+  4: '#175048',
+};
+
 export default function App() {
-  const [lang, setLang] = useState('both'); // 'zh' | 'both' | 'en'
-  const [soundOn, setSoundOn] = useState(true);
-  const [crackleOn, setCrackleOn] = useState(false);
+  const [initialPrefs] = useState(() => loadPrefs());
+  const [lang, setLang] = useState(() => initialPrefs.lang ?? 'both'); // 'zh' | 'both' | 'en'
+  const [soundOn, setSoundOn] = useState(() => initialPrefs.soundOn ?? true);
+  const [crackleOn, setCrackleOn] = useState(() => initialPrefs.crackleOn ?? false);
   const [isOffline, setIsOffline] = useState(
     typeof navigator !== 'undefined' ? !navigator.onLine : false
   );
@@ -189,6 +199,10 @@ export default function App() {
     soundEngine.setCrackleEnabled(crackleOn);
   }, [crackleOn]);
 
+  useEffect(() => {
+    savePrefs({ lang, soundOn, crackleOn });
+  }, [lang, soundOn, crackleOn]);
+
   useEffect(() => () => {
     soundEngine.setCrackleEnabled(false);
   }, []);
@@ -280,6 +294,10 @@ export default function App() {
 
   const isClosed = Boolean(finale?.closed);
   const themeLevel = (screen === 'setup' && !lit) || isClosed ? 0 : activeLevel;
+  useEffect(() => {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', SKY_THEME_COLORS[themeLevel] || '#1B4A5C');
+  }, [themeLevel]);
   const answersInLevel = answered - levelStart;
   const canClose = isProgressive && activeLevel >= 4 && answersInLevel >= players.length;
   const currentPlayer = players[currentPlayerIndex] || players[0];

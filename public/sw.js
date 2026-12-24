@@ -94,24 +94,32 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  const isFontHost =
+    request.url.startsWith('https://fonts.googleapis.com/') ||
+    request.url.startsWith('https://fonts.gstatic.com/');
+  const shouldCache = (res) =>
+    Boolean(res) && (res.status === 200 || (isFontHost && res.type === 'opaque'));
+
   // Static hashed assets, artwork, icons & fonts: cache-first with background refresh
   event.respondWith(
     caches.match(request, { ignoreVary: true }).then((cached) => {
       if (cached) {
-        fetch(request)
-          .then((networkResponse) => {
-            if (networkResponse && networkResponse.status === 200) {
-              const copy = networkResponse.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-            }
-          })
-          .catch(() => {});
+        if (!isFontHost) {
+          fetch(request)
+            .then((networkResponse) => {
+              if (shouldCache(networkResponse)) {
+                const copy = networkResponse.clone();
+                caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+              }
+            })
+            .catch(() => {});
+        }
         return cached;
       }
 
       return fetch(request)
         .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
+          if (shouldCache(networkResponse)) {
             const copy = networkResponse.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
           }
